@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: eaap-config
+  namespace: eaap
+data:
+  LOG_LEVEL: "INFO"
+  GOVERNANCE_SERVICE_URL: "http://eaap-governance:8001"
+  EXECUTION_GATEWAY_URL: "http://eaap-execution-gateway:8002"
+  AUDIT_SERVICE_URL: "http://eaap-audit:8003"
+  APPROVAL_SERVICE_URL: "http://eaap-approval-workflow:8004"
+  POLICY_ENGINE_URL: "http://eaap-policy-engine:8005"
+  EVIDENCE_ENGINE_URL: "http://eaap-evidence-engine:8006"
+  NATS_URL: "nats://nats:4222"
+  QDRANT_URL: "http://qdrant:6333"
+  EAAP_FRAMEWORK_VERSION: "1.0.0"
+  CONFIDENCE_THRESHOLD_AUTOMATED: "0.85"
+  CONFIDENCE_THRESHOLD_HARD_BLOCK: "0.40"
+  CORS_ORIGINS: "http://eaap-ui:3000"

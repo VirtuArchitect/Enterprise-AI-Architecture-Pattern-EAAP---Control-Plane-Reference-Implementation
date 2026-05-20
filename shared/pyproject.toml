@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eaap-shared"
+version = "1.0.0"
+description = "EAAP Control Plane - Shared models, enums, and utilities"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.7",
+    "structlog>=24.1",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

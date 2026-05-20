@@ -1,0 +1,252 @@
+"""EAAP Automation Gateway - Sole execution interface per GR-007.
+
+The AI layer never directly touches infrastructure. Every infrastructure action
+must pass through this gateway with a valid, approved, time-bound execution token.
+
+Execution lifecycle: PLAN → APPROVE → EXECUTE → AUDIT
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from eaap_shared.enums import AuditEventType, ExecutionState, GoverningRule
+from eaap_shared.logging import get_logger
+from eaap_shared.models import AuditEvent, ExecutionToken, RollbackPlan
+from eaap_shared.audit import build_audit_event
+
+from .token_validator import TokenValidationError, TokenValidator
+
+logger = get_logger(__name__)
+
+
+class ExecutionRequest:
+    """A validated execution request entering the gateway."""
+
+    def __init__(
+        self,
+        token: ExecutionToken,
+        action: str,
+        parameters: Dict[str, Any],
+        requesting_actor: str,
+        tenant_id: str,
+        idempotency_key: Optional[str] = None,
+    ) -> None:
+        self.token = token
+        self.action = action
+        self.parameters = parameters
+        self.requesting_actor = requesting_actor
+        self.tenant_id = tenant_id
+        self.idempotency_key = idempotency_key or token.idempotency_key
+
+
+class ExecutionResult:
+    """Result of a gateway execution."""
+
+    def __init__(
+        self,
+        success: bool,
+        token_id: str,
+        action: str,
+        output: Optional[Dict[str, Any]] = None,
+        error: Optional[str] = None,
+        audit_events: Optional[List[AuditEvent]] = None,
+    ) -> None:
+        self.success = success
+        self.token_id = token_id
+        self.action = action
+        self.output = output or {}
+        self.error = error
+        self.audit_events = audit_events or []
+        self.executed_at = datetime.now(timezone.utc)
+
+
+class AutomationGateway:
+    """The EAAP Automation Gateway.
+
+    Sole permitted execution interface between the AI governance layer
+    and infrastructure connectors. Enforces deny-by-default, RBAC,
+    token validation, idempotency, and immutable audit logging.
+
+    Phase 1: Validates tokens and stubs execution calls.
+    Phase 2: Routes to infrastructure connector framework.
+    """
+
+    def __init__(
+        self,
+        connector_registry: Optional[Any] = None,
+        audit_service: Optional[Any] = None,
+    ) -> None:
+        self._validator = TokenValidator()
+        self._connectors = connector_registry
+        self._audit = audit_service
+        self._consumed_idempotency_keys: set[str] = set()
+
+    async def execute(
+        self,
+        request: ExecutionRequest,
+        rollback_plan: Optional[RollbackPlan] = None,
+    ) -> ExecutionResult:
+        """Execute an action through the gateway after full validation.
+
+        Raises TokenValidationError if any admission check fails.
+        All executions are audit logged regardless of outcome.
+        """
+        audit_events: List[AuditEvent] = []
+        token = request.token
+
+        # ── Pre-execution audit ──────────────────────────────────────────
+        start_event = build_audit_event(
+            event_type=AuditEventType.EXECUTION_STARTED,
+            correlation_id=token.correlation_id,
+            actor=request.requesting_actor,
+            tenant_id=request.tenant_id,
+            payload={
+                "token_id": token.token_id,
+                "action": request.action,
+                "domain": token.target_domain.value,
+                "blast_radius": token.blast_radius.value,
+                "idempotency_key": request.idempotency_key,
+            },
+            domain=token.target_domain,
+        )
+        audit_events.append(start_event)
+        await self._write_audit(start_event)
+
+        try:
+            # ── Token validation (all checks must pass) ──────────────────
+            self._validator.validate(token, request.requesting_actor, request.action)
+
+            # ── Idempotency check ────────────────────────────────────────
+            if request.idempotency_key in self._consumed_idempotency_keys:
+                logger.warning(
+                    "Idempotency key already consumed - returning cached result",
+                    idempotency_key=request.idempotency_key,
+                    token_id=token.token_id,
+                )
+                return ExecutionResult(
+                    success=True,
+                    token_id=token.token_id,
+                    action=request.action,
+                    output={"idempotency": "DUPLICATE_REQUEST_SUPPRESSED"},
+                    audit_events=audit_events,
+                )
+
+            # ── Rollback plan verification (GR-009) ──────────────────────
+            if rollback_plan is None and token.rollback_plan_id:
+                logger.warning(
+                    "Rollback plan referenced in token but not provided to gateway",
+                    plan_id=token.rollback_plan_id,
+                    token_id=token.token_id,
+                )
+
+            # ── Route to connector (Phase 1: stub) ──────────────────────
+            output = await self._route_to_connector(request)
+
+            # ── Mark idempotency key consumed ────────────────────────────
+            self._consumed_idempotency_keys.add(request.idempotency_key)
+
+            # ── Post-execution audit ─────────────────────────────────────
+            complete_event = build_audit_event(
+                event_type=AuditEventType.EXECUTION_COMPLETED,
+                correlation_id=token.correlation_id,
+                actor=request.requesting_actor,
+                tenant_id=request.tenant_id,
+                payload={
+                    "token_id": token.token_id,
+                    "action": request.action,
+                    "output": output,
+                },
+                domain=token.target_domain,
+            )
+            audit_events.append(complete_event)
+            await self._write_audit(complete_event)
+
+            logger.info(
+                "Gateway execution completed",
+                token_id=token.token_id,
+                action=request.action,
+                domain=token.target_domain.value,
+            )
+
+            return ExecutionResult(
+                success=True,
+                token_id=token.token_id,
+                action=request.action,
+                output=output,
+                audit_events=audit_events,
+            )
+
+        except TokenValidationError as exc:
+            fail_event = build_audit_event(
+                event_type=AuditEventType.EXECUTION_FAILED,
+                correlation_id=token.correlation_id,
+                actor=request.requesting_actor,
+                tenant_id=request.tenant_id,
+                payload={
+                    "token_id": token.token_id,
+                    "action": request.action,
+                    "error_code": exc.code,
+                    "error_message": exc.message,
+                    "governing_rule": exc.governing_rule.value if exc.governing_rule else None,
+                },
+                domain=token.target_domain,
+            )
+            audit_events.append(fail_event)
+            await self._write_audit(fail_event)
+            raise
+
+        except Exception as exc:
+            fail_event = build_audit_event(
+                event_type=AuditEventType.EXECUTION_FAILED,
+                correlation_id=token.correlation_id,
+                actor=request.requesting_actor,
+                tenant_id=request.tenant_id,
+                payload={
+                    "token_id": token.token_id,
+                    "action": request.action,
+                    "error": str(exc),
+                },
+                domain=token.target_domain,
+            )
+            audit_events.append(fail_event)
+            await self._write_audit(fail_event)
+            logger.error("Gateway execution failed", exc_info=exc, token_id=token.token_id)
+            raise
+
+    async def _route_to_connector(
+        self, request: ExecutionRequest
+    ) -> Dict[str, Any]:
+        """Route to infrastructure connector per domain.
+
+        Phase 1: Returns stub output.
+        Phase 2: Routes to registered connector for the target domain.
+        """
+        if self._connectors:
+            connector = self._connectors.get(request.token.target_domain)
+            if connector:
+                return await connector.execute(request.action, request.parameters)
+
+        # Phase 1 stub
+        logger.info(
+            "Gateway stub execution",
+            domain=request.token.target_domain.value,
+            action=request.action,
+        )
+        return {
+            "status": "STUB_EXECUTED",
+            "domain": request.token.target_domain.value,
+            "action": request.action,
+            "note": "Phase 1 stub. Real connector registered in Phase 2.",
+        }
+
+    async def _write_audit(self, event: AuditEvent) -> None:
+        if self._audit:
+            await self._audit.write(event)
+        else:
+            logger.info(
+                "Audit event",
+                event_type=event.event_type.value,
+                event_id=event.event_id,
+            )

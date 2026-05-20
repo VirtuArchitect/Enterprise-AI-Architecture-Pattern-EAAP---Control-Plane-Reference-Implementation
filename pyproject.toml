@@ -1,0 +1,14 @@
+[tool.pytest.ini_options]
+testpaths = [
+    "governance/tests",
+    "execution-gateway/tests",
+]
+asyncio_mode = "strict"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]

@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eaap-governance"
+version = "1.0.0"
+description = "EAAP Control Plane - Governance Engine"
+requires-python = ">=3.12"
+dependencies = [
+    "eaap-shared",
+    "fastapi>=0.111",
+    "uvicorn[standard]>=0.29",
+    "opentelemetry-sdk>=1.24",
+    "prometheus-fastapi-instrumentator>=7.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

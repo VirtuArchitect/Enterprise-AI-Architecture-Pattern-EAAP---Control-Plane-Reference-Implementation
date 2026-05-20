@@ -1,0 +1,242 @@
+---
+# EAAP Control Plane - Local Development Environment
+# Implements full platform stack for local development and integration testing.
+# Air-gapped: all services are self-contained; no external dependencies required.
+
+networks:
+  eaap-internal:
+    driver: bridge
+    internal: false  # set to true for air-gapped simulation
+
+volumes:
+  postgres-data:
+  qdrant-data:
+  nats-data:
+  vault-data:
+  prometheus-data:
+  grafana-data:
+
+services:
+
+  # ── Infrastructure ──────────────────────────────────────────────────────
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: eaap-postgres
+    environment:
+      POSTGRES_DB: eaap
+      POSTGRES_USER: eaap
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-eaap-local-dev}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./deployments/docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    networks:
+      - eaap-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eaap"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  nats:
+    image: nats:2.10-alpine
+    container_name: eaap-nats
+    command: ["-js", "-m", "8222", "--name", "eaap-nats"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+    volumes:
+      - nats-data:/data
+    networks:
+      - eaap-internal
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8222/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  qdrant:
+    image: qdrant/qdrant:v1.9.0
+    container_name: eaap-qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    networks:
+      - eaap-internal
+    healthcheck:
+      test: ["CMD", "perl", "-MSocket", "-e",
+             "socket(S,PF_INET,SOCK_STREAM,getprotobyname('tcp'));connect(S,sockaddr_in(6333,inet_aton('127.0.0.1')))or exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  vault:
+    image: hashicorp/vault:1.17
+    container_name: eaap-vault
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_DEV_TOKEN:-eaap-vault-dev-token}
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+    cap_add:
+      - IPC_LOCK
+    ports:
+      - "8200:8200"
+    networks:
+      - eaap-internal
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8200/v1/sys/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ── EAAP Core Services ──────────────────────────────────────────────────
+
+  eaap-orchestrator:
+    build:
+      context: .
+      dockerfile: deployments/docker/Dockerfile.orchestrator
+    container_name: eaap-orchestrator
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://eaap:${POSTGRES_PASSWORD:-eaap-local-dev}@postgres:5432/eaap
+      - NATS_URL=nats://nats:4222
+      - GOVERNANCE_SERVICE_URL=http://eaap-governance:8001
+      - VAULT_URL=http://vault:8200
+      - VAULT_TOKEN=${VAULT_DEV_TOKEN:-eaap-vault-dev-token}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - CORS_ORIGINS=http://localhost:3000
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+    networks:
+      - eaap-internal
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  eaap-governance:
+    build:
+      context: .
+      dockerfile: deployments/docker/Dockerfile.governance
+    container_name: eaap-governance
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://eaap:${POSTGRES_PASSWORD:-eaap-local-dev}@postgres:5432/eaap
+      - NATS_URL=nats://nats:4222
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - eaap-internal
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  eaap-execution-gateway:
+    build:
+      context: .
+      dockerfile: deployments/docker/Dockerfile.gateway
+    container_name: eaap-execution-gateway
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://eaap:${POSTGRES_PASSWORD:-eaap-local-dev}@postgres:5432/eaap
+      - NATS_URL=nats://nats:4222
+      - VAULT_URL=http://vault:8200
+      - VAULT_TOKEN=${VAULT_DEV_TOKEN:-eaap-vault-dev-token}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    ports:
+      - "8002:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      vault:
+        condition: service_started
+    networks:
+      - eaap-internal
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8002/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  eaap-audit:
+    build:
+      context: .
+      dockerfile: deployments/docker/Dockerfile.audit
+    container_name: eaap-audit
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://eaap:${POSTGRES_PASSWORD:-eaap-local-dev}@postgres:5432/eaap
+      - NATS_URL=nats://nats:4222
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    ports:
+      - "8003:8003"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - eaap-internal
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8003/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ── Observability ───────────────────────────────────────────────────────
+
+  prometheus:
+    image: prom/prometheus:v2.52.0
+    container_name: eaap-prometheus
+    volumes:
+      - ./deployments/docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    networks:
+      - eaap-internal
+
+  grafana:
+    image: grafana/grafana:10.4.0
+    container_name: eaap-grafana
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-eaap-grafana-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./deployments/docker/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./deployments/docker/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - eaap-internal
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.100.0
+    container_name: eaap-otel-collector
+    volumes:
+      - ./deployments/docker/otel/otel-collector.yml:/etc/otel/config.yaml:ro
+    command: ["--config=/etc/otel/config.yaml"]
+    ports:
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP
+      - "8888:8888"   # Prometheus metrics
+    networks:
+      - eaap-internal

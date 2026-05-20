@@ -1,0 +1,3 @@
+[submodule "eaap"]
+	path = eaap
+	url = https://github.com/VirtuArchitect/eaap.git

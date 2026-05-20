@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: eaap-orchestrator
+  namespace: eaap
+  labels:
+    app: eaap-orchestrator
+    component: orchestration
+    eaap.io/service: orchestrator
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: eaap-orchestrator
+  template:
+    metadata:
+      labels:
+        app: eaap-orchestrator
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: orchestrator
+          image: eaap-orchestrator:1.0.0
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - secretRef:
+                name: eaap-secrets
+            - configMapRef:
+                name: eaap-config
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "250m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: eaap-orchestrator
+  namespace: eaap
+spec:
+  selector:
+    app: eaap-orchestrator
+  ports:
+    - port: 8000
+      targetPort: 8000
+  type: ClusterIP

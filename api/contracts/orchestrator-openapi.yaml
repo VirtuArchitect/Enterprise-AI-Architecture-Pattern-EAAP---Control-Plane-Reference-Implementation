@@ -1,0 +1,392 @@
+openapi: "3.1.0"
+
+info:
+  title: EAAP Control Plane - Orchestrator API
+  version: "1.0.0"
+  description: |
+    EAAP Control Plane Orchestrator API.
+
+    Implements the EAAP-ARCH-003 deterministic orchestration decision flow.
+    All requests are subject to governance evaluation (GR-001 to GR-011).
+
+    **Execution model**: Every infrastructure-modifying action follows the
+    Plan → Approve → Execute → Audit workflow. The AI layer never directly
+    accesses infrastructure (GR-007).
+
+  contact:
+    name: EAAP Governance Authority
+  license:
+    name: Enterprise Internal
+
+servers:
+  - url: http://localhost:8000
+    description: Local development
+  - url: https://eaap-orchestrator.internal
+    description: Production (air-gapped)
+
+tags:
+  - name: orchestration
+    description: Core orchestration operations
+  - name: health
+    description: Service health endpoints
+
+paths:
+  /v1/orchestrate/:
+    post:
+      operationId: submitOrchestrationRequest
+      summary: Submit an orchestration request
+      description: |
+        Submit a request to the EAAP orchestrator. The pipeline will:
+        1. Classify intent and map to required domain agents
+        2. Delegate to each domain agent for structured assessment
+        3. Aggregate evidence bundles and compute confidence
+        4. Detect and resolve conflicts (GR-005, GR-006)
+        5. Evaluate all governing rules GR-001 to GR-011
+        6. Produce a single authoritative recommendation with binding governance verdict
+        7. Route to approval workflow if required (GR-004)
+      tags: [orchestration]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: X-Correlation-ID
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Optional correlation ID override. If omitted, a new UUID is generated.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrchestrationRequest"
+            example:
+              submitted_by: "john.smith@enterprise.com"
+              tenant_id: "tenant-prod-001"
+              intent: "Assess the impact of expanding Nutanix cluster storage by adding 3 new nodes"
+              context:
+                accountability_d2_owner: "platform-ops-team"
+                environment: "production"
+                cluster_id: "cluster-hq-01"
+              urgency: "Medium"
+              change_request_id: "CHG0012345"
+      responses:
+        "200":
+          description: Orchestration complete - governance decision produced
+          headers:
+            X-Correlation-ID:
+              schema:
+                type: string
+              description: Correlation ID for this request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrchestrationResponse"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/orchestrate/{correlation_id}:
+    get:
+      operationId: getOrchestrationResult
+      summary: Retrieve orchestration result by correlation ID
+      tags: [orchestration]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: correlation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Orchestration result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrchestrationResponse"
+        "404":
+          description: Correlation ID not found
+        "501":
+          description: Not implemented (Phase 2)
+
+  /health:
+    get:
+      operationId: healthCheck
+      summary: Service health check
+      tags: [health]
+      responses:
+        "200":
+          description: Service healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceHealth"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    InternalError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+
+    OrchestrationRequest:
+      type: object
+      required: [submitted_by, tenant_id, intent]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+          readOnly: true
+        correlation_id:
+          type: string
+          format: uuid
+          description: Auto-generated if omitted
+        submitted_by:
+          type: string
+          description: Authenticated user identity (from JWT claims)
+        tenant_id:
+          type: string
+          description: Tenant isolation identifier
+        intent:
+          type: string
+          description: Natural language or structured intent statement
+          minLength: 10
+          maxLength: 4000
+        context:
+          type: object
+          additionalProperties: true
+          description: Additional context, infrastructure state, or prior history
+        requested_domains:
+          type: array
+          items:
+            $ref: "#/components/schemas/DomainType"
+          description: If omitted, orchestrator classifies and delegates automatically
+        urgency:
+          type: string
+          enum: [Low, Medium, High]
+        change_request_id:
+          type: string
+          description: ITSM change request reference for CAB integration
+
+    OrchestrationResponse:
+      type: object
+      properties:
+        response_id:
+          type: string
+          format: uuid
+        correlation_id:
+          type: string
+          format: uuid
+        request_id:
+          type: string
+          format: uuid
+        generated_at:
+          type: string
+          format: date-time
+        decision:
+          $ref: "#/components/schemas/OrchestrationDecision"
+        governance:
+          $ref: "#/components/schemas/GovernanceDecision"
+        recommendation:
+          type: string
+          description: Single authoritative recommendation text
+        rationale:
+          type: string
+        aggregate_confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        required_approval_tier:
+          $ref: "#/components/schemas/ApprovalTier"
+        conflicts_detected:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConflictRecord"
+        conflicts_resolved:
+          type: boolean
+        execution_token:
+          $ref: "#/components/schemas/ExecutionToken"
+          nullable: true
+        summary_for_approver:
+          type: string
+          nullable: true
+        cab_integration_payload:
+          type: object
+          nullable: true
+
+    GovernanceDecision:
+      type: object
+      properties:
+        decision_id:
+          type: string
+          format: uuid
+        correlation_id:
+          type: string
+        evaluated_at:
+          type: string
+          format: date-time
+        verdict:
+          $ref: "#/components/schemas/GovernanceVerdict"
+        rule_evaluations:
+          type: array
+          items:
+            $ref: "#/components/schemas/GoverningRuleEvaluation"
+        blocking_rules:
+          type: array
+          items:
+            $ref: "#/components/schemas/GoverningRule"
+        warnings:
+          type: array
+          items:
+            type: string
+        aggregate_confidence:
+          type: number
+        confidence_threshold_met:
+          type: boolean
+        required_approval_tier:
+          $ref: "#/components/schemas/ApprovalTier"
+        rationale:
+          type: string
+        conditional_override_applicable:
+          type: boolean
+
+    GoverningRuleEvaluation:
+      type: object
+      properties:
+        rule:
+          $ref: "#/components/schemas/GoverningRule"
+        result:
+          type: string
+          enum: [PASS, FAIL, WARNING, NOT_APPLICABLE]
+        rationale:
+          type: string
+        blocking:
+          type: boolean
+
+    ExecutionToken:
+      type: object
+      properties:
+        token_id:
+          type: string
+          format: uuid
+        correlation_id:
+          type: string
+        state:
+          type: string
+          enum: [PENDING, APPROVED, ACTIVE, COMPLETED, REJECTED, EXPIRED, REVOKED, ROLLED_BACK]
+        expires_at:
+          type: string
+          format: date-time
+        allowed_actions:
+          type: array
+          items:
+            type: string
+        target_domain:
+          $ref: "#/components/schemas/DomainType"
+        blast_radius:
+          $ref: "#/components/schemas/BlastRadius"
+        rollback_plan_id:
+          type: string
+
+    ConflictRecord:
+      type: object
+      properties:
+        conflict_id:
+          type: string
+          format: uuid
+        conflicting_domains:
+          type: array
+          items:
+            $ref: "#/components/schemas/DomainType"
+        conflict_description:
+          type: string
+        conflict_severity:
+          type: number
+        resolution_strategy:
+          type: string
+          enum: [MOST_CONSERVATIVE, ESCALATE, BLOCK]
+        resolved_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    ServiceHealth:
+      type: object
+      properties:
+        service:
+          type: string
+        version:
+          type: string
+        status:
+          type: string
+          enum: [healthy, degraded, unhealthy]
+        timestamp:
+          type: string
+          format: date-time
+        eaap_framework_version:
+          type: string
+
+    ErrorResponse:
+      type: object
+      properties:
+        error_id:
+          type: string
+          format: uuid
+        correlation_id:
+          type: string
+          nullable: true
+        code:
+          type: string
+        message:
+          type: string
+        governing_rule_violated:
+          $ref: "#/components/schemas/GoverningRule"
+          nullable: true
+
+    DomainType:
+      type: string
+      enum: [nutanix, vmware, netapp, commvault, windows, rhel, network,
+             security, identity, database, kubernetes, automation, orchestrator, governance]
+
+    GovernanceVerdict:
+      type: string
+      enum: [PROCEED, ESCALATE, BLOCK]
+
+    OrchestrationDecision:
+      type: string
+      enum: [PROCEED_AUTOMATED, PROCEED_WITH_APPROVAL, ESCALATE_CONFIDENCE,
+             ESCALATE_CONFLICT, BLOCK_GOVERNANCE, BLOCK_POLICY]
+
+    ApprovalTier:
+      type: string
+      enum: [T0, T1, T2, T3]
+
+    BlastRadius:
+      type: string
+      enum: [NONE, MINIMAL, LOCAL, DOMAIN, CROSS_DOMAIN, PLATFORM]
+
+    GoverningRule:
+      type: string
+      enum: [GR-001, GR-002, GR-003, GR-004, GR-005, GR-006,
+             GR-007, GR-008, GR-009, GR-010, GR-011]

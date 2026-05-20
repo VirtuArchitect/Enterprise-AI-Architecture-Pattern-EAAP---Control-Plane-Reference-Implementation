@@ -1,0 +1,50 @@
+# EAAP Control Plane .gitignore
+
+# Environment - NEVER commit secrets
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+dist/
+build/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# Docker volumes (never commit data)
+postgres-data/
+qdrant-data/
+nats-data/
+vault-data/
+
+# IDE
+.vscode/
+.idea/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Vault tokens (never commit)
+.vault-token
+vault-token
+
+# Node / UI
+ui/node_modules/
+ui/dist/
+ui/.next/
+
+# Generated documents (keep source docs in docs/, not binaries at root)
+*.docx
+*.pdf

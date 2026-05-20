@@ -1,0 +1,204 @@
+# EAAP Control Plane - RBAC Model
+# Implements least-privilege access per Zero Trust principles
+# and EAAP accountability domain separation (GR-011)
+
+version: "1.0"
+framework_ref: "EAAP-DEF-001-AMD-001 v1.3"
+
+# ── Roles ──────────────────────────────────────────────────────────────────
+roles:
+
+  orchestrator-user:
+    description: "Can submit orchestration requests and read own responses"
+    accountability_domain: D2
+    permissions:
+      - orchestrator:request:submit
+      - orchestrator:request:read:own
+      - governance:decision:read:own
+      - audit:event:read:own
+
+  approver-tier1:
+    description: "Can approve Tier 1 (T1) approval requests"
+    inherits: [orchestrator-user]
+    permissions:
+      - approval:request:read:all
+      - approval:request:decide:tier1
+      - governance:decision:read:all
+
+  approver-tier2:
+    description: "Can approve T1 and T2 approval requests"
+    inherits: [approver-tier1]
+    permissions:
+      - approval:request:decide:tier2
+
+  approver-tier3:
+    description: "Senior leadership/CAB - can approve all tiers including T3"
+    inherits: [approver-tier2]
+    permissions:
+      - approval:request:decide:tier3
+      - execution:token:revoke
+
+  domain-agent:
+    description: "Internal service role for domain agents"
+    accountability_domain: D2
+    permissions:
+      - orchestrator:delegation:receive
+      - evidence:bundle:submit
+      - audit:event:write
+
+  gateway-executor:
+    description: "Can submit execution requests with valid tokens"
+    accountability_domain: D2
+    permissions:
+      - execution:gateway:submit
+      - execution:token:read:own
+
+  auditor:
+    description: "Read-only audit access across all tenants"
+    accountability_domain: D3
+    permissions:
+      - audit:event:read:all
+      - governance:decision:read:all
+      - orchestrator:request:read:all
+      - execution:token:read:all
+
+  platform-admin:
+    description: "Platform configuration and agent registration"
+    accountability_domain: D2
+    permissions:
+      - agent:registry:manage
+      - policy:rule:manage
+      - platform:config:manage
+      - execution:token:revoke
+      - audit:event:read:all
+
+  security-admin:
+    description: "Security configuration, token management, RBAC"
+    accountability_domain: D2
+    permissions:
+      - rbac:role:assign
+      - execution:token:revoke:all
+      - vault:secret:manage
+      - audit:chain:verify
+
+# ── Permission Definitions ─────────────────────────────────────────────────
+permissions:
+
+  "orchestrator:request:submit":
+    service: orchestrator
+    action: POST
+    resource: /v1/orchestrate/
+
+  "orchestrator:request:read:own":
+    service: orchestrator
+    action: GET
+    resource: /v1/orchestrate/{correlation_id}
+    constraint: correlation_id.tenant_id == jwt.tenant_id
+
+  "orchestrator:request:read:all":
+    service: orchestrator
+    action: GET
+    resource: /v1/orchestrate/{correlation_id}
+    constraint: none
+
+  "governance:decision:read:own":
+    service: governance
+    action: GET
+    resource: /v1/governance/decisions/{correlation_id}
+    constraint: correlation_id.tenant_id == jwt.tenant_id
+
+  "governance:decision:read:all":
+    service: governance
+    action: GET
+    resource: /v1/governance/decisions/{correlation_id}
+
+  "approval:request:read:all":
+    service: approval-workflow
+    action: GET
+    resource: /v1/approvals/
+
+  "approval:request:decide:tier1":
+    service: approval-workflow
+    action: POST
+    resource: /v1/approvals/{approval_id}/decide
+    constraint: approval.tier IN [T1]
+
+  "approval:request:decide:tier2":
+    service: approval-workflow
+    action: POST
+    resource: /v1/approvals/{approval_id}/decide
+    constraint: approval.tier IN [T1, T2]
+
+  "approval:request:decide:tier3":
+    service: approval-workflow
+    action: POST
+    resource: /v1/approvals/{approval_id}/decide
+    constraint: approval.tier IN [T1, T2, T3]
+
+  "execution:gateway:submit":
+    service: execution-gateway
+    action: POST
+    resource: /v1/execute/
+    requires_valid_token: true
+
+  "execution:token:revoke":
+    service: execution-gateway
+    action: POST
+    resource: /v1/execute/tokens/{token_id}/revoke
+    constraint: token.target_domain IN jwt.domains
+
+  "execution:token:revoke:all":
+    service: execution-gateway
+    action: POST
+    resource: /v1/execute/tokens/{token_id}/revoke
+
+  "audit:event:read:all":
+    service: audit
+    action: GET
+    resource: /v1/audit/events/
+
+  "audit:event:read:own":
+    service: audit
+    action: GET
+    resource: /v1/audit/events/
+    constraint: correlation_id.tenant_id == jwt.tenant_id
+
+  "audit:event:write":
+    service: audit
+    action: POST
+    resource: /v1/audit/events/
+    internal_only: true
+
+  "audit:chain:verify":
+    service: audit
+    action: POST
+    resource: /v1/audit/verify/
+
+# ── Tenant Isolation ───────────────────────────────────────────────────────
+tenant_isolation:
+  model: "strict"
+  enforcement: "jwt_claim"
+  jwt_claim: "tenant_id"
+  cross_tenant_access: "auditor, security-admin only"
+
+# ── Approval Tier Requirements ─────────────────────────────────────────────
+approval_tier_requirements:
+  T0:
+    human_approvers: 0
+    roles_required: []
+    automated: true
+  T1:
+    human_approvers: 1
+    roles_required: [approver-tier1]
+    expiry_hours: 24
+  T2:
+    human_approvers: 2
+    roles_required: [approver-tier2]
+    expiry_hours: 48
+    must_include_different_teams: true
+  T3:
+    human_approvers: 3
+    roles_required: [approver-tier3]
+    expiry_hours: 72
+    cab_review_required: true
+    must_include_different_teams: true

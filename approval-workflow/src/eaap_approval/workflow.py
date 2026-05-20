@@ -1,0 +1,192 @@
+"""Approval Workflow Engine - routes requests to the correct approval tier.
+
+Implements the tiered human approval model (T0–T3) from EAAP-ARCH-003:
+  T0: Automated, no approval needed
+  T1: Single approver, 24h window
+  T2: Dual approver (different teams), 48h window
+  T3: Senior leadership / CAB, 72h window, CAB review required
+
+Stale approvals are automatically expired.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import List, Optional
+
+from eaap_shared.enums import ApprovalTier, ExecutionState
+from eaap_shared.logging import get_logger
+from eaap_shared.models import (
+    ApprovalDecision,
+    ApprovalRequest,
+    ExecutionToken,
+    GovernanceDecision,
+    OrchestrationRequest,
+    OrchestrationResponse,
+    RollbackPlan,
+)
+
+logger = get_logger(__name__)
+
+# In-memory store for Phase 2 (replaced by ApprovalRepository in production)
+_pending_approvals: dict[str, ApprovalRequest] = {}
+
+
+TIER_EXPIRY_HOURS = {
+    ApprovalTier.TIER_0: 0,
+    ApprovalTier.TIER_1: 24,
+    ApprovalTier.TIER_2: 48,
+    ApprovalTier.TIER_3: 72,
+}
+
+TIER_REQUIRED_APPROVERS = {
+    ApprovalTier.TIER_0: 0,
+    ApprovalTier.TIER_1: 1,
+    ApprovalTier.TIER_2: 2,
+    ApprovalTier.TIER_3: 3,
+}
+
+
+class ApprovalWorkflowEngine:
+    """Routes orchestration responses to the appropriate approval tier."""
+
+    def create_approval_request(
+        self,
+        response: OrchestrationResponse,
+        request: OrchestrationRequest,
+    ) -> Optional[ApprovalRequest]:
+        """Create an approval request for non-T0 responses.
+
+        Returns None for T0 (automated) responses.
+        """
+        tier = response.required_approval_tier
+        if tier == ApprovalTier.TIER_0:
+            logger.info(
+                "T0 path: no approval required",
+                correlation_id=request.correlation_id,
+            )
+            return None
+
+        hours = TIER_EXPIRY_HOURS[tier]
+        required = TIER_REQUIRED_APPROVERS[tier]
+        now = datetime.now(timezone.utc)
+
+        approval = ApprovalRequest(
+            correlation_id=request.correlation_id,
+            expires_at=now + timedelta(hours=hours),
+            tier=tier,
+            required_approvers=required,
+            summary=self._build_summary(response, request),
+            recommendation_ids=[r.recommendation_id for r in response.domain_recommendations],
+            governance_decision_id=response.governance.decision_id,
+            change_request_id=request.change_request_id,
+        )
+
+        _pending_approvals[approval.approval_id] = approval
+        logger.info(
+            "Approval request created",
+            approval_id=approval.approval_id,
+            tier=tier.value,
+            required_approvers=required,
+            expires_at=approval.expires_at.isoformat(),
+            correlation_id=request.correlation_id,
+        )
+        return approval
+
+    def process_decision(
+        self,
+        approval_id: str,
+        decision: ApprovalDecision,
+    ) -> ApprovalRequest:
+        """Process an approver decision and update request state."""
+        approval = _pending_approvals.get(approval_id)
+        if not approval:
+            raise ValueError(f"Approval request '{approval_id}' not found")
+
+        now = datetime.now(timezone.utc)
+        if now > approval.expires_at:
+            approval = approval.model_copy(update={"state": ExecutionState.EXPIRED})
+            _pending_approvals[approval_id] = approval
+            raise ValueError(
+                f"Approval request '{approval_id}' has expired (expired {approval.expires_at.isoformat()}). "
+                "A new orchestration request is required."
+            )
+
+        if decision.decision == ExecutionState.APPROVED:
+            updated_approvers = approval.approved_by + [decision.decided_by]
+            new_state = (
+                ExecutionState.APPROVED
+                if len(updated_approvers) >= approval.required_approvers
+                else ExecutionState.PENDING
+            )
+            approval = approval.model_copy(update={
+                "approved_by": updated_approvers,
+                "state": new_state,
+            })
+        elif decision.decision == ExecutionState.REJECTED:
+            approval = approval.model_copy(update={
+                "state": ExecutionState.REJECTED,
+                "rejected_by": decision.decided_by,
+                "rejection_reason": decision.notes,
+            })
+        else:
+            raise ValueError(f"Invalid decision state: {decision.decision}")
+
+        _pending_approvals[approval_id] = approval
+        logger.info(
+            "Approval decision recorded",
+            approval_id=approval_id,
+            decided_by=decision.decided_by,
+            decision=decision.decision.value,
+            new_state=approval.state.value,
+            approvers_so_far=len(approval.approved_by),
+            required=approval.required_approvers,
+        )
+        return approval
+
+    def is_fully_approved(self, approval: ApprovalRequest) -> bool:
+        return (
+            approval.state == ExecutionState.APPROVED
+            and len(approval.approved_by) >= approval.required_approvers
+            and datetime.now(timezone.utc) <= approval.expires_at
+        )
+
+    def get_pending_approvals(
+        self, tier: Optional[ApprovalTier] = None
+    ) -> List[ApprovalRequest]:
+        now = datetime.now(timezone.utc)
+        result = [
+            a for a in _pending_approvals.values()
+            if a.state == ExecutionState.PENDING and a.expires_at > now
+        ]
+        if tier:
+            result = [a for a in result if a.tier == tier]
+        return sorted(result, key=lambda a: a.created_at)
+
+    def expire_stale(self) -> int:
+        """Expire all overdue pending approvals. Returns count expired."""
+        now = datetime.now(timezone.utc)
+        count = 0
+        for approval_id, approval in _pending_approvals.items():
+            if approval.state == ExecutionState.PENDING and approval.expires_at <= now:
+                _pending_approvals[approval_id] = approval.model_copy(
+                    update={"state": ExecutionState.EXPIRED}
+                )
+                count += 1
+                logger.info("Approval expired", approval_id=approval_id, tier=approval.tier.value)
+        return count
+
+    def _build_summary(
+        self, response: OrchestrationResponse, request: OrchestrationRequest
+    ) -> str:
+        domains = ", ".join(r.domain.value for r in response.domain_recommendations)
+        return (
+            f"EAAP Approval Required ({response.required_approval_tier.value})\n"
+            f"Submitted by: {request.submitted_by}\n"
+            f"Intent: {request.intent[:200]}\n"
+            f"Domains assessed: {domains}\n"
+            f"Aggregate confidence: {response.aggregate_confidence:.3f}\n"
+            f"Governance verdict: {response.governance.verdict.value}\n"
+            f"Change Request: {request.change_request_id or 'N/A'}\n"
+            f"Correlation ID: {request.correlation_id}"
+        )

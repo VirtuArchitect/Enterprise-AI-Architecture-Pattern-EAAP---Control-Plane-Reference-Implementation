@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eaap-approval-workflow"
+version = "1.0.0"
+description = "EAAP Control Plane - Approval Workflow Service"
+requires-python = ">=3.12"
+dependencies = [
+    "eaap-shared",
+    "fastapi>=0.111",
+    "uvicorn[standard]>=0.29",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

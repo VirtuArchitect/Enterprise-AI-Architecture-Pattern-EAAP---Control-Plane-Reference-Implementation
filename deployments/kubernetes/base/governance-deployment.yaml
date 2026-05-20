@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: eaap-governance
+  namespace: eaap
+  labels:
+    app: eaap-governance
+    component: governance
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: eaap-governance
+  template:
+    metadata:
+      labels:
+        app: eaap-governance
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: governance
+          image: eaap-governance:1.0.0
+          ports:
+            - containerPort: 8001
+          envFrom:
+            - secretRef:
+                name: eaap-secrets
+            - configMapRef:
+                name: eaap-config
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "250m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8001
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: eaap-governance
+  namespace: eaap
+spec:
+  selector:
+    app: eaap-governance
+  ports:
+    - port: 8001
+      targetPort: 8001
+  type: ClusterIP

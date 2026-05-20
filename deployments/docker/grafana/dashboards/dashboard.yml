@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: EAAP Dashboards
+    folder: EAAP
+    type: file
+    options:
+      path: /etc/grafana/provisioning/dashboards

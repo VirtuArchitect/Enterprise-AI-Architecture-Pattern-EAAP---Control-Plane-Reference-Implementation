@@ -1,0 +1,73 @@
+name: EAAP Control Plane CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  test-governance:
+    name: Governance Engine Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          pip install -e shared/
+          pip install -e governance/
+          pip install pytest pytest-asyncio structlog
+      - name: Run governance tests
+        run: pytest governance/tests/ -v --tb=short
+
+  test-execution-gateway:
+    name: Execution Gateway Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          pip install -e shared/
+          pip install -e execution-gateway/
+          pip install pytest pytest-asyncio structlog
+      - name: Run gateway tests
+        run: pytest execution-gateway/tests/ -v --tb=short
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff
+      - run: ruff check shared/ governance/ orchestrator/ execution-gateway/ agents/ audit/
+
+  validate-openapi:
+    name: Validate OpenAPI Contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate OpenAPI schema
+        uses: char0n/swagger-editor-validate@v1
+        with:
+          definition-file: api/contracts/orchestrator-openapi.yaml
+
+  security-scan:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install bandit
+      - name: Run bandit security scan
+        run: bandit -r shared/ governance/ orchestrator/ execution-gateway/ agents/ audit/ -ll

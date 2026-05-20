@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eaap-agents"
+version = "1.0.0"
+description = "EAAP Control Plane - Domain Agent Framework (12 agents, EAAP-ARCH-001)"
+requires-python = ">=3.12"
+dependencies = [
+    "eaap-shared",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,65 @@
+{
+  "title": "EAAP Governance Dashboard",
+  "uid": "eaap-governance",
+  "schemaVersion": 38,
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Governance Verdicts (1h)",
+      "type": "piechart",
+      "gridPos": { "x": 0, "y": 0, "w": 8, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum by (verdict) (increase(eaap_governance_verdicts_total[1h]))",
+          "legendFormat": "{{verdict}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Aggregate Confidence (p50/p90/p99)",
+      "type": "timeseries",
+      "gridPos": { "x": 8, "y": 0, "w": 16, "h": 8 },
+      "targets": [
+        { "expr": "histogram_quantile(0.50, rate(eaap_confidence_bucket[5m]))", "legendFormat": "p50" },
+        { "expr": "histogram_quantile(0.90, rate(eaap_confidence_bucket[5m]))", "legendFormat": "p90" },
+        { "expr": "histogram_quantile(0.99, rate(eaap_confidence_bucket[5m]))", "legendFormat": "p99" }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Governing Rule Failures (1h)",
+      "type": "bargauge",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum by (rule) (increase(eaap_governing_rule_failures_total[1h]))",
+          "legendFormat": "{{rule}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Approval Requests by Tier (1h)",
+      "type": "stat",
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum by (tier) (increase(eaap_approval_requests_total[1h]))",
+          "legendFormat": "{{tier}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Execution Gateway - Actions Blocked vs Allowed",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 16, "w": 24, "h": 8 },
+      "targets": [
+        { "expr": "rate(eaap_gateway_executions_total{result='blocked'}[5m])", "legendFormat": "Blocked" },
+        { "expr": "rate(eaap_gateway_executions_total{result='allowed'}[5m])", "legendFormat": "Allowed" }
+      ]
+    }
+  ]
+}

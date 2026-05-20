@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eaap-audit"
+version = "1.0.0"
+description = "EAAP Control Plane - Immutable Audit Service (GR-008)"
+requires-python = ">=3.12"
+dependencies = [
+    "eaap-shared",
+    "fastapi>=0.111",
+    "uvicorn[standard]>=0.29",
+    "asyncpg>=0.29",
+    "sqlalchemy[asyncio]>=2.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

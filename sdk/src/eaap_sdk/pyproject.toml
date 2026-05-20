@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name = "eaap-sdk"
+version = "1.0.0"
+description = "EAAP Control Plane - Plugin SDK for building custom domain agents"
+requires-python = ">=3.12"
+dependencies = ["eaap-shared"]
+
+[tool.setuptools.packages.find]
+where = ["."]
