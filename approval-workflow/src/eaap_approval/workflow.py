@@ -66,6 +66,13 @@ class ApprovalWorkflowEngine:
         fallback, while production wiring can inject ApprovalRepository.
         """
         _pending_approvals[approval.approval_id] = approval
+        approval = approval.model_copy(
+            update={
+                "orchestration_request": request,
+                "orchestration_response": response_context,
+            }
+        )
+        _pending_approvals[approval.approval_id] = approval
         if self._repository:
             await self._repository.save_request(approval)
         logger.info(
@@ -107,6 +114,8 @@ class ApprovalWorkflowEngine:
             recommendation_ids=[r.recommendation_id for r in response.domain_recommendations],
             governance_decision_id=response.governance.decision_id,
             change_request_id=request.change_request_id,
+            orchestration_request=request,
+            orchestration_response=response,
         )
 
         _pending_approvals[approval.approval_id] = approval
@@ -129,6 +138,49 @@ class ApprovalWorkflowEngine:
         if approval and self._repository:
             await self._repository.save_request(approval)
         return approval
+
+    async def get_approval_request(self, approval_id: str) -> Optional[ApprovalRequest]:
+        if self._repository:
+            return await self._repository.get_request(approval_id)
+        return _pending_approvals.get(approval_id)
+
+    async def list_pending_approvals(
+        self, tier: Optional[ApprovalTier] = None
+    ) -> List[ApprovalRequest]:
+        if self._repository:
+            return await self._repository.get_pending(tier.value if tier else None)
+        return self.get_pending_approvals(tier)
+
+    async def process_decision_async(
+        self,
+        approval_id: str,
+        decision: ApprovalDecision,
+    ) -> ApprovalRequest:
+        if self._repository:
+            return await self._repository.record_decision(approval_id, decision)
+        return self.process_decision(approval_id, decision)
+
+    async def expire_stale_async(self) -> int:
+        if self._repository:
+            return await self._repository.expire_stale()
+        return self.expire_stale()
+
+    async def issue_execution_token_for_approval_id(
+        self,
+        approval_id: str,
+    ) -> tuple[ExecutionToken, RollbackPlan]:
+        approval = await self.get_approval_request(approval_id)
+        if not approval:
+            raise ValueError(f"Approval request '{approval_id}' not found")
+        if not approval.orchestration_response or not approval.orchestration_request:
+            raise ValueError(
+                f"Approval request '{approval_id}' is missing its bound orchestration context."
+            )
+        return await self.issue_execution_token_after_approval(
+            approval,
+            approval.orchestration_response,
+            approval.orchestration_request,
+        )
 
     async def issue_execution_token_after_approval(
         self,

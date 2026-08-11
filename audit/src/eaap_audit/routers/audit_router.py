@@ -5,17 +5,18 @@ from __future__ import annotations
 from datetime import datetime
 from typing import List, Optional
 
+from eaap_shared.db.engine import get_session_dep
 from eaap_shared.enums import AuditEventType
 from eaap_shared.logging import get_logger
 from eaap_shared.models import AuditEvent
-from fastapi import APIRouter, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..repository import AuditRepository
 
 router = APIRouter()
 logger = get_logger(__name__)
-
-# In-memory store for Phase 2 (replaced by DB in production via dependency injection)
-_in_memory_events: List[AuditEvent] = []
 
 
 class AppendEventRequest(BaseModel):
@@ -38,15 +39,9 @@ class ChainVerificationResult(BaseModel):
 async def append_event(
     payload: AppendEventRequest,
     x_correlation_id: Optional[str] = Header(None),
+    session: AsyncSession = Depends(get_session_dep),
 ) -> AuditEvent:
-    from eaap_shared.audit import seal_event
-    previous_hash = None
-    matching = [e for e in _in_memory_events if e.correlation_id == payload.event.correlation_id]
-    if matching:
-        previous_hash = matching[-1].event_hash
-
-    sealed = seal_event(payload.event, previous_hash)
-    _in_memory_events.append(sealed)
+    sealed = await AuditRepository(session).append(payload.event)
     logger.info(
         "Audit event appended",
         event_id=sealed.event_id,
@@ -68,16 +63,16 @@ async def query_events(
     to_dt: Optional[datetime] = Query(None),
     limit: int = Query(100, le=1000),
     offset: int = Query(0, ge=0),
+    session: AsyncSession = Depends(get_session_dep),
 ) -> List[AuditEvent]:
-    results = [e for e in _in_memory_events if e.tenant_id == tenant_id]
-    if event_type:
-        results = [e for e in results if e.event_type == event_type]
-    if from_dt:
-        results = [e for e in results if e.occurred_at >= from_dt]
-    if to_dt:
-        results = [e for e in results if e.occurred_at <= to_dt]
-    results.sort(key=lambda e: e.occurred_at, reverse=True)
-    return results[offset: offset + limit]
+    return await AuditRepository(session).query_by_tenant(
+        tenant_id=tenant_id,
+        event_type=event_type,
+        from_dt=from_dt,
+        to_dt=to_dt,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get(
@@ -88,11 +83,9 @@ async def query_events(
 async def get_chain(
     correlation_id: str,
     tenant_id: Optional[str] = Query(None),
+    session: AsyncSession = Depends(get_session_dep),
 ) -> List[AuditEvent]:
-    events = [e for e in _in_memory_events if e.correlation_id == correlation_id]
-    if tenant_id:
-        events = [e for e in events if e.tenant_id == tenant_id]
-    events.sort(key=lambda e: e.occurred_at)
+    events = await AuditRepository(session).get_chain(correlation_id, tenant_id)
     if not events:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -106,13 +99,13 @@ async def get_chain(
     response_model=ChainVerificationResult,
     summary="Verify cryptographic chain integrity for a correlation ID",
 )
-async def verify_chain(correlation_id: str) -> ChainVerificationResult:
-    from eaap_shared.audit import verify_chain as _verify
-    events = sorted(
-        [e for e in _in_memory_events if e.correlation_id == correlation_id],
-        key=lambda e: e.occurred_at,
-    )
-    violations = _verify(events)
+async def verify_chain(
+    correlation_id: str,
+    session: AsyncSession = Depends(get_session_dep),
+) -> ChainVerificationResult:
+    repository = AuditRepository(session)
+    events = await repository.get_chain(correlation_id)
+    violations = await repository.verify_chain_integrity(correlation_id)
     return ChainVerificationResult(
         correlation_id=correlation_id,
         integrity="intact" if not violations else "violated",

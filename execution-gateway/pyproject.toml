@@ -11,6 +11,8 @@ dependencies = [
     "eaap-shared",
     "fastapi>=0.111",
     "uvicorn[standard]>=0.29",
+    "asyncpg>=0.29",
+    "sqlalchemy[asyncio]>=2.0",
     "hvac>=2.1",
     "nats-py>=2.7",
     "opentelemetry-sdk>=1.24",

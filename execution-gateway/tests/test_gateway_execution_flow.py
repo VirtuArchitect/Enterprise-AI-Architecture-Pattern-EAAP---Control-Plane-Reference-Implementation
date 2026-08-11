@@ -29,6 +29,56 @@ class MemoryAudit:
         self.events.append(seal_event(event, previous))
 
 
+class MemoryAttempts:
+    def __init__(self) -> None:
+        self.results: dict[str, dict] = {}
+
+    async def get_existing_attempt(self, key: str):
+        return self.results.get(key)
+
+    async def begin_attempt(self, key: str, token_id: str, action: str, tenant_id: str, actor: str):
+        if key in self.results:
+            return self.results[key]
+        self.results[key] = {
+            "status": "STARTED",
+            "token_id": token_id,
+            "action": action,
+            "tenant_id": tenant_id,
+            "actor": actor,
+        }
+        return None
+
+    async def complete_attempt(self, key: str, result: dict) -> None:
+        self.results[key] = {
+            "status": "DUPLICATE_REQUEST_SUPPRESSED",
+            "state": "COMPLETED",
+            "result": result,
+            "error": None,
+        }
+
+    async def fail_attempt(self, key: str, error: str) -> None:
+        self.results[key] = {
+            "status": "DUPLICATE_REQUEST_SUPPRESSED",
+            "state": "FAILED",
+            "result": None,
+            "error": error,
+        }
+
+
+class MemoryTokens:
+    def __init__(self) -> None:
+        self.states: list[ExecutionState] = []
+
+    async def update_state(
+        self,
+        token_id: str,
+        state: ExecutionState,
+        actor: str,
+        reason: str | None = None,
+    ) -> None:
+        self.states.append(state)
+
+
 def make_token() -> ExecutionToken:
     return ExecutionToken(
         correlation_id="test-correlation-001",
@@ -101,3 +151,42 @@ async def test_gateway_executes_matching_token_and_rollback_plan() -> None:
         "EXECUTION_COMPLETED",
     ]
     assert verify_chain(audit.events) == []
+
+
+@pytest.mark.asyncio
+async def test_gateway_records_token_state_and_durable_idempotency() -> None:
+    audit = MemoryAudit()
+    attempts = MemoryAttempts()
+    tokens = MemoryTokens()
+    gateway = AutomationGateway(
+        audit_service=audit,
+        attempt_repository=attempts,
+        token_repository=tokens,
+    )
+    token = make_token()
+    request = ExecutionRequest(
+        token=token,
+        action="validate",
+        parameters={"target_resource": "cluster-01"},
+        requesting_actor="operator@enterprise.com",
+        tenant_id="tenant-test-001",
+    )
+
+    first = await gateway.execute(request, rollback_plan=make_rollback_plan())
+    replay_token = token.model_copy(update={"state": ExecutionState.COMPLETED})
+    replay = await gateway.execute(
+        ExecutionRequest(
+            token=replay_token,
+            action="validate",
+            parameters={"target_resource": "cluster-01"},
+            requesting_actor="operator@enterprise.com",
+            tenant_id="tenant-test-001",
+            idempotency_key=request.idempotency_key,
+        ),
+        rollback_plan=make_rollback_plan(),
+    )
+
+    assert first.success is True
+    assert replay.success is True
+    assert replay.output["state"] == "COMPLETED"
+    assert tokens.states == [ExecutionState.ACTIVE, ExecutionState.COMPLETED]

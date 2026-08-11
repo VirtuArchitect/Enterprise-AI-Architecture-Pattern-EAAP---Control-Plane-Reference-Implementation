@@ -87,4 +87,8 @@ class OrchestrationRepository:
         row = result.fetchone()
         if not row:
             return None
-        return OrchestrationResponse.model_validate_json(row[0])
+        return (
+            OrchestrationResponse.model_validate(row[0])
+            if isinstance(row[0], dict)
+            else OrchestrationResponse.model_validate_json(row[0])
+        )

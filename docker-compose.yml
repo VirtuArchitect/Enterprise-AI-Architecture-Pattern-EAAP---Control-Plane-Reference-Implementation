@@ -105,6 +105,7 @@ services:
       - DATABASE_URL=postgresql+asyncpg://eaap:${POSTGRES_PASSWORD:-eaap-local-dev}@postgres:5432/eaap
       - NATS_URL=nats://nats:4222
       - GOVERNANCE_SERVICE_URL=http://eaap-governance:8001
+      - APPROVAL_SERVICE_URL=http://eaap-approval-workflow:8004
       - VAULT_URL=http://vault:8200
       - VAULT_TOKEN=${VAULT_DEV_TOKEN:-eaap-vault-dev-token}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
@@ -115,6 +116,8 @@ services:
       postgres:
         condition: service_healthy
       nats:
+        condition: service_healthy
+      eaap-approval-workflow:
         condition: service_healthy
     networks:
       - eaap-internal
@@ -157,6 +160,7 @@ services:
       - DATABASE_URL=postgresql+asyncpg://eaap:${POSTGRES_PASSWORD:-eaap-local-dev}@postgres:5432/eaap
       - NATS_URL=nats://nats:4222
       - VAULT_URL=http://vault:8200
+      - AUDIT_SERVICE_URL=http://eaap-audit:8003
       - VAULT_TOKEN=${VAULT_DEV_TOKEN:-eaap-vault-dev-token}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     ports:
@@ -166,6 +170,8 @@ services:
         condition: service_healthy
       vault:
         condition: service_started
+      eaap-audit:
+        condition: service_healthy
     networks:
       - eaap-internal
     healthcheck:
@@ -193,6 +199,30 @@ services:
       - eaap-internal
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8003/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  eaap-approval-workflow:
+    build:
+      context: .
+      dockerfile: deployments/docker/Dockerfile.approval
+    container_name: eaap-approval-workflow
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://eaap:${POSTGRES_PASSWORD:-eaap-local-dev}@postgres:5432/eaap
+      - NATS_URL=nats://nats:4222
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - CORS_ORIGINS=http://localhost:3000
+    ports:
+      - "8004:8004"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - eaap-internal
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8004/health"]
       interval: 15s
       timeout: 5s
       retries: 5

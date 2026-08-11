@@ -1,0 +1,155 @@
+openapi: "3.1.0"
+info:
+  title: EAAP Approval Workflow API
+  version: "1.0.0"
+servers:
+  - url: http://localhost:8004
+paths:
+  /v1/approvals/:
+    get:
+      summary: List pending approvals
+      parameters:
+        - name: tier
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [T0, T1, T2, T3]
+      responses:
+        "200":
+          description: Pending approvals
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ApprovalRequest"
+    post:
+      summary: Create an approval request from an orchestration response
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [response, request]
+              properties:
+                response:
+                  type: object
+                request:
+                  type: object
+      responses:
+        "201":
+          description: Approval request created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRequest"
+  /v1/approvals/persist:
+    post:
+      summary: Persist an orchestrator-created approval request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approval, request]
+              properties:
+                approval:
+                  $ref: "#/components/schemas/ApprovalRequest"
+                request:
+                  type: object
+                response:
+                  type: object
+                  nullable: true
+      responses:
+        "201":
+          description: Approval persisted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRequest"
+  /v1/approvals/{approval_id}/decide:
+    post:
+      summary: Submit an approval decision
+      parameters:
+        - name: approval_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovalDecision"
+      responses:
+        "200":
+          description: Approval updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalRequest"
+  /v1/approvals/{approval_id}/issue-execution-token:
+    post:
+      summary: Issue an execution token for a fully approved request
+      parameters:
+        - name: approval_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Execution token issued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, rollback_plan]
+                properties:
+                  token:
+                    type: object
+                  rollback_plan:
+                    type: object
+components:
+  schemas:
+    ApprovalRequest:
+      type: object
+      properties:
+        approval_id:
+          type: string
+        correlation_id:
+          type: string
+        tier:
+          type: string
+          enum: [T0, T1, T2, T3]
+        required_approvers:
+          type: integer
+        state:
+          type: string
+        summary:
+          type: string
+        approved_by:
+          type: array
+          items:
+            type: string
+        expires_at:
+          type: string
+          format: date-time
+    ApprovalDecision:
+      type: object
+      required: [approval_id, decided_by, decision]
+      properties:
+        approval_id:
+          type: string
+        decided_by:
+          type: string
+        decision:
+          type: string
+          enum: [APPROVED, REJECTED]
+        notes:
+          type: string
+          nullable: true

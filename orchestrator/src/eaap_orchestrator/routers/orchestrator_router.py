@@ -2,17 +2,41 @@
 
 from __future__ import annotations
 
+import os
 from typing import Optional
 
+from eaap_shared.db.engine import get_session_dep
+from eaap_shared.db.repositories.orchestration_repository import OrchestrationRepository
+from eaap_shared.db.repositories.token_repository import TokenRepository
 from eaap_shared.logging import bind_request_context, clear_request_context, get_logger
 from eaap_shared.models import OrchestrationRequest, OrchestrationResponse
-from fastapi import APIRouter, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..pipelines.orchestration_pipeline import OrchestrationPipeline
+from ..service_clients import ApprovalServiceClient
 
 router = APIRouter()
 logger = get_logger(__name__)
-_pipeline = OrchestrationPipeline()
+
+
+def _build_pipeline() -> OrchestrationPipeline:
+    approval_url = os.getenv("APPROVAL_SERVICE_URL")
+    approval_client = ApprovalServiceClient(approval_url) if approval_url else None
+    try:
+        from eaap_agents.registry import AgentRegistry  # type: ignore[import]
+
+        registry = AgentRegistry()
+    except Exception as exc:  # pragma: no cover - defensive fallback for partial installs
+        logger.warning("Agent registry unavailable; falling back to stub domain recommendations", error=str(exc))
+        registry = None
+    return OrchestrationPipeline(
+        domain_registry=registry,
+        approval_client=approval_client,
+    )
+
+
+_pipeline = _build_pipeline()
 
 
 @router.post(
@@ -30,6 +54,7 @@ _pipeline = OrchestrationPipeline()
 async def orchestrate(
     request: OrchestrationRequest,
     x_correlation_id: Optional[str] = Header(None),
+    session: AsyncSession = Depends(get_session_dep),
 ) -> OrchestrationResponse:
     if x_correlation_id:
         request = request.model_copy(update={"correlation_id": x_correlation_id})
@@ -43,7 +68,15 @@ async def orchestrate(
 
     try:
         logger.info("Orchestration request received", intent=request.intent[:100])
+        orchestration_repo = OrchestrationRepository(session)
+        token_repo = TokenRepository(session)
+        await orchestration_repo.save_request(request)
         response = await _pipeline.execute(request)
+        await orchestration_repo.save_response(response)
+        if response.rollback_plan:
+            await token_repo.save_rollback_plan(response.rollback_plan)
+        if response.execution_token:
+            await token_repo.save_token(response.execution_token)
         logger.info(
             "Orchestration response produced",
             decision=response.decision.value,
@@ -70,9 +103,13 @@ async def orchestrate(
 )
 async def get_orchestration_result(
     correlation_id: str,
+    tenant_id: Optional[str] = Query(None),
+    session: AsyncSession = Depends(get_session_dep),
 ) -> OrchestrationResponse:
-    # Phase 1 stub - Phase 2 will query the audit store
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Result retrieval requires audit service integration (Phase 2).",
-    )
+    response = await OrchestrationRepository(session).get_response(correlation_id, tenant_id)
+    if not response:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Orchestration result '{correlation_id}' not found.",
+        )
+    return response
