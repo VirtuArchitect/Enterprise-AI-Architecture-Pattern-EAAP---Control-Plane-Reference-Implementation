@@ -20,7 +20,6 @@ from .base import RuleEvaluator
 
 
 class GR009Evaluator(RuleEvaluator):
-
     def __init__(self, rollback_plan: Optional[RollbackPlan] = None) -> None:
         self._plan = rollback_plan
 
@@ -38,9 +37,7 @@ class GR009Evaluator(RuleEvaluator):
         recommendations: List[DomainRecommendation],
     ) -> GoverningRuleEvaluation:
         # Check if any recommendation requires rollback (non-read-only actions)
-        execution_required = any(
-            rec.rollback_steps for rec in recommendations
-        )
+        execution_required = any(rec.rollback_steps for rec in recommendations)
 
         if not execution_required:
             return GoverningRuleEvaluation(

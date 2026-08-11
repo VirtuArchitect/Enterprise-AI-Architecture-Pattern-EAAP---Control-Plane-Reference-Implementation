@@ -1,16 +1,14 @@
 """EAAP Evidence Engine Service - FastAPI entry point."""
 
 import os
-from typing import List, Optional
-
-from fastapi import FastAPI, Request, status
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel
 
 from eaap_shared.enums import DomainType, EvidenceClass
 from eaap_shared.logging import configure_logging, get_logger
 from eaap_shared.models import ErrorResponse, EvidenceBundle, ServiceHealth
+from fastapi import FastAPI, Request, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 from .ingestion.document_ingester import DocumentIngester, DocumentMetadata
 from .retriever import EvidenceRetriever

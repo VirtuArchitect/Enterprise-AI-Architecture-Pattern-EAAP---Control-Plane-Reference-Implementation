@@ -52,7 +52,7 @@ export async function getOrchestrationResult(
   return data;
 }
 
-export async function getOrchestratorHealth(): Promise<{ status: string }> {
+export async function getOrchestratorHealth(): Promise<{ status: string; version?: string }> {
   const { data } = await orchestrator.get('/health');
   return data;
 }

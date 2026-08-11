@@ -15,7 +15,6 @@ from .base import RuleEvaluator
 
 
 class GR002Evaluator(RuleEvaluator):
-
     @property
     def rule(self) -> GoverningRule:
         return GoverningRule.GR_002

@@ -8,11 +8,9 @@ violations or warnings to the governance decision.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
-from eaap_shared.enums import BlastRadius, DomainType
+from eaap_shared.enums import BlastRadius
 from eaap_shared.logging import get_logger
 from eaap_shared.models import DomainRecommendation, OrchestrationRequest, PolicyViolation
 

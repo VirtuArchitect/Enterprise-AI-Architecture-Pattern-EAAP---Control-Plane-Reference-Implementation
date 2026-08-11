@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from fastapi import APIRouter, Header, HTTPException, Query, status
-
-from eaap_shared.enums import ApprovalTier, ExecutionState
+from eaap_shared.enums import ApprovalTier
 from eaap_shared.logging import get_logger
-from eaap_shared.models import ApprovalDecision, ApprovalRequest, OrchestrationResponse, OrchestrationRequest
+from eaap_shared.models import (
+    ApprovalDecision,
+    ApprovalRequest,
+    OrchestrationRequest,
+    OrchestrationResponse,
+)
+from fastapi import APIRouter, HTTPException, Query, status
 
 from ..workflow import ApprovalWorkflowEngine
 

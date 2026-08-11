@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import List, Optional
 
 from sqlalchemy import text
@@ -16,7 +15,6 @@ logger = get_logger(__name__)
 
 
 class ApprovalRepository:
-
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
@@ -52,7 +50,6 @@ class ApprovalRepository:
         if not existing:
             raise ValueError(f"Approval request '{approval_id}' not found")
 
-        now = datetime.now(timezone.utc)
         if decision.decision == ExecutionState.APPROVED:
             updated_approvers = existing.approved_by + [decision.decided_by]
             new_state = (

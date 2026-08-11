@@ -6,11 +6,11 @@ from typing import Any, Dict, List
 
 from eaap_shared.enums import ApprovalTier, BlastRadius, DomainType, EvidenceClass
 from eaap_shared.models import DomainRecommendation, EvidenceItem, OrchestrationRequest
+
 from ..base_agent import DomainAgent
 
 
 class WindowsAgent(DomainAgent):
-
     @property
     def domain(self) -> DomainType:
         return DomainType.WINDOWS
@@ -21,9 +21,15 @@ class WindowsAgent(DomainAgent):
 
     async def _assess(self, request: OrchestrationRequest) -> Dict[str, Any]:
         intent = request.intent.lower()
-        if any(k in intent for k in ["active directory", "ad", "domain controller", "dc", "gpo", "group policy"]):
+        if any(
+            k in intent
+            for k in ["active directory", "ad", "domain controller", "dc", "gpo", "group policy"]
+        ):
             op_type = "active_directory_operation"
-            requires_write = any(k in intent for k in ["add", "remove", "modify", "create", "delete", "promote", "demote"])
+            requires_write = any(
+                k in intent
+                for k in ["add", "remove", "modify", "create", "delete", "promote", "demote"]
+            )
             blast = BlastRadius.CROSS_DOMAIN  # AD changes affect all Windows systems
         elif any(k in intent for k in ["hyper-v", "hyperv", "virtual machine", "vm", "replica"]):
             op_type = "hyperv_operation"
@@ -31,7 +37,9 @@ class WindowsAgent(DomainAgent):
             blast = BlastRadius.DOMAIN if requires_write else BlastRadius.NONE
         elif any(k in intent for k in ["iis", "web server", "site", "app pool"]):
             op_type = "iis_operation"
-            requires_write = any(k in intent for k in ["deploy", "modify", "stop", "start", "recycle"])
+            requires_write = any(
+                k in intent for k in ["deploy", "modify", "stop", "start", "recycle"]
+            )
             blast = BlastRadius.LOCAL if requires_write else BlastRadius.NONE
         elif any(k in intent for k in ["patch", "update", "windows update", "wsus", "cumulative"]):
             op_type = "patching_operation"
@@ -89,19 +97,26 @@ class WindowsAgent(DomainAgent):
         op = assessment["op_type"]
         blast = assessment["blast"]
         tier = (
-            ApprovalTier.TIER_3 if op == "active_directory_operation" and blast == BlastRadius.CROSS_DOMAIN else
-            ApprovalTier.TIER_2 if op == "patching_operation" else
-            ApprovalTier.TIER_1 if requires_write else
-            ApprovalTier.TIER_0
+            ApprovalTier.TIER_3
+            if op == "active_directory_operation" and blast == BlastRadius.CROSS_DOMAIN
+            else ApprovalTier.TIER_2
+            if op == "patching_operation"
+            else ApprovalTier.TIER_1
+            if requires_write
+            else ApprovalTier.TIER_0
         )
-        rollback = [
-            "1. Create AD system state backup (NTBackup/Windows Server Backup)",
-            "2. Export GPO configuration backup",
-            "3. Document current FSMO role holders",
-            "4. Rollback: restore AD system state backup",
-            "5. Verify AD replication convergence post-rollback",
-            "6. Test authentication and group policy application",
-        ] if requires_write else []
+        rollback = (
+            [
+                "1. Create AD system state backup (NTBackup/Windows Server Backup)",
+                "2. Export GPO configuration backup",
+                "3. Document current FSMO role holders",
+                "4. Rollback: restore AD system state backup",
+                "5. Verify AD replication convergence post-rollback",
+                "6. Test authentication and group policy application",
+            ]
+            if requires_write
+            else []
+        )
 
         return DomainRecommendation(
             domain=self.domain,

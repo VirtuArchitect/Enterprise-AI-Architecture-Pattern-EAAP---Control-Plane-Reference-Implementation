@@ -13,11 +13,10 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared" / "src"))
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
+from eaap_governance.engine import GovernanceEngine
 from eaap_shared.enums import (
     ApprovalTier,
     BlastRadius,
@@ -35,10 +34,9 @@ from eaap_shared.models import (
     OrchestrationRequest,
     RollbackPlan,
 )
-from eaap_governance.engine import GovernanceEngine
-
 
 # ── Test fixtures ─────────────────────────────────────────────────────────
+
 
 def make_request(**kwargs) -> OrchestrationRequest:
     defaults = dict(
@@ -88,8 +86,8 @@ def make_recommendation(
 
 # ── GR-001 Tests ──────────────────────────────────────────────────────────
 
-class TestGR001:
 
+class TestGR001:
     def test_passes_with_valid_request(self):
         engine = GovernanceEngine()
         request = make_request()
@@ -116,8 +114,8 @@ class TestGR001:
 
 # ── GR-002 Tests ──────────────────────────────────────────────────────────
 
-class TestGR002:
 
+class TestGR002:
     def test_passes_with_classified_evidence(self):
         engine = GovernanceEngine()
         request = make_request()
@@ -145,8 +143,8 @@ class TestGR002:
 
 # ── GR-003 Tests ──────────────────────────────────────────────────────────
 
-class TestGR003:
 
+class TestGR003:
     def test_passes_with_confidence_scores(self):
         engine = GovernanceEngine()
         request = make_request()
@@ -157,8 +155,8 @@ class TestGR003:
 
 # ── GR-005 Tests ──────────────────────────────────────────────────────────
 
-class TestGR005:
 
+class TestGR005:
     def test_passes_with_no_conflicts(self):
         engine = GovernanceEngine()
         request = make_request()
@@ -185,8 +183,8 @@ class TestGR005:
 
 # ── GR-009 Tests ──────────────────────────────────────────────────────────
 
-class TestGR009:
 
+class TestGR009:
     def test_passes_with_rollback_plan(self):
         engine = GovernanceEngine()
         request = make_request()
@@ -213,25 +211,31 @@ class TestGR009:
 
 # ── Verdict Logic Tests ───────────────────────────────────────────────────
 
-class TestVerdictLogic:
 
+class TestVerdictLogic:
     def test_proceed_with_high_confidence(self):
         # with_rollback=False: advisory/read-only request, no GR-009 trigger
         engine = GovernanceEngine()
         request = make_request()
-        result = engine.evaluate(request, [make_recommendation(confidence=0.90, with_rollback=False)])
+        result = engine.evaluate(
+            request, [make_recommendation(confidence=0.90, with_rollback=False)]
+        )
         assert result.verdict == GovernanceVerdict.PROCEED
 
     def test_escalate_with_medium_confidence(self):
         engine = GovernanceEngine()
         request = make_request()
-        result = engine.evaluate(request, [make_recommendation(confidence=0.65, with_rollback=False)])
+        result = engine.evaluate(
+            request, [make_recommendation(confidence=0.65, with_rollback=False)]
+        )
         assert result.verdict == GovernanceVerdict.ESCALATE
 
     def test_block_below_hard_threshold(self):
         engine = GovernanceEngine()
         request = make_request()
-        result = engine.evaluate(request, [make_recommendation(confidence=0.35, with_rollback=False)])
+        result = engine.evaluate(
+            request, [make_recommendation(confidence=0.35, with_rollback=False)]
+        )
         assert result.verdict == GovernanceVerdict.BLOCK
 
     def test_escalate_due_to_blast_radius(self):
@@ -248,7 +252,9 @@ class TestVerdictLogic:
         engine = GovernanceEngine()
         request = make_request()
         # with_rollback=True simulates an execution-phase recommendation
-        result = engine.evaluate(request, [make_recommendation(confidence=0.90, with_rollback=True)])
+        result = engine.evaluate(
+            request, [make_recommendation(confidence=0.90, with_rollback=True)]
+        )
         assert result.verdict == GovernanceVerdict.BLOCK
         assert GoverningRule.GR_009 in result.blocking_rules
 

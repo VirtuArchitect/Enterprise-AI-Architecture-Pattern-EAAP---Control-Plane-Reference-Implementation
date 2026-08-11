@@ -1,9 +1,10 @@
 # EAAP Control Plane - Development Makefile
 
-.PHONY: help install test lint format clean up down logs example
+.PHONY: help install test lint format security ui-check clean up down logs example
 
 PYTHON := python3
 PIP := pip3
+PY_PATHS := shared/ governance/ orchestrator/ execution-gateway/ agents/ audit/ approval-workflow/ policy-engine/ evidence-engine/ sdk/
 
 help:
 	@echo "EAAP Control Plane - Development Commands"
@@ -14,6 +15,8 @@ help:
 	@echo "  make test-gw     Run execution gateway tests only"
 	@echo "  make lint        Run ruff linter on all Python code"
 	@echo "  make format      Format all Python code with ruff"
+	@echo "  make security    Run bandit security scan"
+	@echo "  make ui-check    Run UI type check and build"
 	@echo "  make up          Start local docker-compose stack"
 	@echo "  make down        Stop local docker-compose stack"
 	@echo "  make logs        Tail logs from all EAAP services"
@@ -39,10 +42,17 @@ test-gw:
 	$(PYTHON) -m pytest execution-gateway/tests/ -v
 
 lint:
-	ruff check shared/ governance/ orchestrator/ execution-gateway/ agents/ audit/
+	ruff check $(PY_PATHS)
 
 format:
-	ruff format shared/ governance/ orchestrator/ execution-gateway/ agents/ audit/
+	ruff format $(PY_PATHS)
+
+security:
+	bandit -r $(PY_PATHS) -ll
+
+ui-check:
+	npm --prefix ui run type-check
+	npm --prefix ui run build
 
 up:
 	docker compose up -d

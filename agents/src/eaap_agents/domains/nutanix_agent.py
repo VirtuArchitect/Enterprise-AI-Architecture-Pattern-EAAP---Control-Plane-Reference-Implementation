@@ -41,7 +41,9 @@ class NutanixAgent(DomainAgent):
         # Classify operation type
         if any(kw in intent_lower for kw in ["vm", "virtual machine", "clone", "snapshot"]):
             op_type = "vm_operation"
-            requires_write = "create" in intent_lower or "clone" in intent_lower or "delete" in intent_lower
+            requires_write = (
+                "create" in intent_lower or "clone" in intent_lower or "delete" in intent_lower
+            )
         elif any(kw in intent_lower for kw in ["cluster", "node", "cvm"]):
             op_type = "cluster_operation"
             requires_write = True
@@ -64,7 +66,9 @@ class NutanixAgent(DomainAgent):
                 "Validate network connectivity to Prism Central",
             ],
             "risks": [
-                "Storage container capacity impact" if op_type == "storage_operation" else "VM state dependency",
+                "Storage container capacity impact"
+                if op_type == "storage_operation"
+                else "VM state dependency",
                 "Replication and protection domain impact",
             ],
         }
@@ -74,28 +78,34 @@ class NutanixAgent(DomainAgent):
         items: List[EvidenceItem] = []
 
         # EC-1: Vendor documentation reference
-        items.append(EvidenceItem(
-            evidence_class=EvidenceClass.VENDOR_SUPPORTED,
-            source="Nutanix AOS Administration Guide (vendor documentation)",
-            claim="Nutanix AHV and AOS operational procedures are vendor-documented.",
-            confidence_contribution=0.85,
-        ))
+        items.append(
+            EvidenceItem(
+                evidence_class=EvidenceClass.VENDOR_SUPPORTED,
+                source="Nutanix AOS Administration Guide (vendor documentation)",
+                claim="Nutanix AHV and AOS operational procedures are vendor-documented.",
+                confidence_contribution=0.85,
+            )
+        )
 
         # EC-2: Best practice from Nutanix framework
-        items.append(EvidenceItem(
-            evidence_class=EvidenceClass.FRAMEWORK_SUPPORTED,
-            source="Nutanix Best Practices and Field Advisory documentation",
-            claim="Pre-operation cluster health checks are a required Nutanix best practice.",
-            confidence_contribution=0.80,
-        ))
+        items.append(
+            EvidenceItem(
+                evidence_class=EvidenceClass.FRAMEWORK_SUPPORTED,
+                source="Nutanix Best Practices and Field Advisory documentation",
+                claim="Pre-operation cluster health checks are a required Nutanix best practice.",
+                confidence_contribution=0.80,
+            )
+        )
 
         # EC-3: General platform best practice
-        items.append(EvidenceItem(
-            evidence_class=EvidenceClass.BEST_PRACTICE,
-            source="Enterprise hypervisor operational standards",
-            claim="Backup verification before storage operations is an enterprise standard.",
-            confidence_contribution=0.70,
-        ))
+        items.append(
+            EvidenceItem(
+                evidence_class=EvidenceClass.BEST_PRACTICE,
+                source="Enterprise hypervisor operational standards",
+                claim="Backup verification before storage operations is an enterprise standard.",
+                confidence_contribution=0.70,
+            )
+        )
 
         return items
 
@@ -122,9 +132,7 @@ class NutanixAgent(DomainAgent):
                 "6. Notify operations team of rollback event",
             ]
 
-        considerations_text = "\n".join(
-            f"  - {c}" for c in assessment.get("considerations", [])
-        )
+        considerations_text = "\n".join(f"  - {c}" for c in assessment.get("considerations", []))
 
         return DomainRecommendation(
             domain=self.domain,

@@ -7,17 +7,15 @@ prohibited by both application-layer enforcement and SQL rules on the table.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import List, Optional
-from uuid import UUID
-
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from eaap_shared.audit import seal_event, verify_chain
 from eaap_shared.enums import AuditEventType
 from eaap_shared.logging import get_logger
 from eaap_shared.models import AuditEvent
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = get_logger(__name__)
 
@@ -167,6 +165,7 @@ class AuditRepository:
 
     def _row_to_event(self, row) -> AuditEvent:
         from eaap_shared.enums import AuditEventType, DomainType, GovernanceVerdict, GoverningRule
+
         return AuditEvent(
             event_id=str(row[0]),
             event_type=AuditEventType(row[1]),

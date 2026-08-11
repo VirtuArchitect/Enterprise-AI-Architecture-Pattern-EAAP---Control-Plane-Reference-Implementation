@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -35,12 +34,12 @@ logger = get_logger(__name__)
 class PluginManifest:
     """Declarative plugin metadata - included in plugin packages."""
 
-    plugin_id: str              # Unique plugin identifier (reverse-DNS style)
-    name: str                   # Human-readable plugin name
-    version: str                # SemVer
+    plugin_id: str  # Unique plugin identifier (reverse-DNS style)
+    name: str  # Human-readable plugin name
+    version: str  # SemVer
     author: str
     description: str
-    domain: DomainType          # Target domain
+    domain: DomainType  # Target domain
     eaap_sdk_version: str = "1.0.0"
     min_framework_version: str = "1.0.0"
     capabilities: List[str] = field(default_factory=list)
@@ -85,10 +84,17 @@ class AgentPlugin:
 class PluginLoader:
     """Loads and validates EAAP agent plugins from a directory."""
 
-    FORBIDDEN_MODULES = frozenset({
-        "subprocess", "os.system", "socket", "ftplib", "smtplib",
-        "telnetlib", "urllib.request",
-    })
+    FORBIDDEN_MODULES = frozenset(
+        {
+            "subprocess",
+            "os.system",
+            "socket",
+            "ftplib",
+            "smtplib",
+            "telnetlib",
+            "urllib.request",
+        }
+    )
 
     def __init__(self, plugin_dir: Path) -> None:
         self._plugin_dir = plugin_dir
@@ -126,11 +132,7 @@ class PluginLoader:
 
         for attr in dir(module):
             obj = getattr(module, attr)
-            if (
-                isinstance(obj, type)
-                and issubclass(obj, AgentPlugin)
-                and obj is not AgentPlugin
-            ):
+            if isinstance(obj, type) and issubclass(obj, AgentPlugin) and obj is not AgentPlugin:
                 instance = obj()
                 errors = instance.manifest.validate()
                 if errors:

@@ -7,15 +7,19 @@ Drop this file as plugin.py in a plugin directory and the PluginLoader will disc
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
-
-from eaap_shared.enums import ApprovalTier, BlastRadius, DomainType, EvidenceClass
-from eaap_shared.models import DomainRecommendation, EvidenceBundle, EvidenceItem, OrchestrationRequest
-from eaap_sdk.agent_plugin import AgentPlugin, PluginManifest
-
 # Import the base agent from eaap_agents
 import sys
-sys.path.insert(0, '../agents/src')
+from typing import Any, Dict, List
+
+from eaap_sdk.agent_plugin import AgentPlugin, PluginManifest
+from eaap_shared.enums import ApprovalTier, BlastRadius, DomainType, EvidenceClass
+from eaap_shared.models import (
+    DomainRecommendation,
+    EvidenceItem,
+    OrchestrationRequest,
+)
+
+sys.path.insert(0, "../agents/src")
 from eaap_agents.base_agent import DomainAgent
 
 

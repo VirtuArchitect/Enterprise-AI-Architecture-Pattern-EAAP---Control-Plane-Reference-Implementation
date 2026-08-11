@@ -6,11 +6,11 @@ from typing import Any, Dict, List
 
 from eaap_shared.enums import ApprovalTier, BlastRadius, DomainType, EvidenceClass
 from eaap_shared.models import DomainRecommendation, EvidenceItem, OrchestrationRequest
+
 from ..base_agent import DomainAgent
 
 
 class SecurityAgent(DomainAgent):
-
     @property
     def domain(self) -> DomainType:
         return DomainType.SECURITY
@@ -25,8 +25,14 @@ class SecurityAgent(DomainAgent):
             op_type = "vulnerability_assessment"
             requires_write = any(k in intent for k in ["patch", "remediate", "fix", "mitigate"])
             blast = BlastRadius.CROSS_DOMAIN if requires_write else BlastRadius.NONE
-            severity = "critical" if any(k in intent for k in ["critical", "cvss 9", "cvss 10", "rce", "zero-day"]) else "medium"
-        elif any(k in intent for k in ["harden", "hardening", "cis", "stig", "benchmark", "compliance"]):
+            severity = (
+                "critical"
+                if any(k in intent for k in ["critical", "cvss 9", "cvss 10", "rce", "zero-day"])
+                else "medium"
+            )
+        elif any(
+            k in intent for k in ["harden", "hardening", "cis", "stig", "benchmark", "compliance"]
+        ):
             op_type = "hardening_operation"
             requires_write = True
             blast = BlastRadius.DOMAIN
@@ -84,19 +90,23 @@ class SecurityAgent(DomainAgent):
             ),
         ]
         if assessment["op_type"] == "hardening_operation":
-            items.append(EvidenceItem(
-                evidence_class=EvidenceClass.FRAMEWORK_SUPPORTED,
-                source="CIS Benchmarks / DISA STIGs",
-                claim="CIS Benchmarks and STIGs define hardening baselines for enterprise systems.",
-                confidence_contribution=0.86,
-            ))
+            items.append(
+                EvidenceItem(
+                    evidence_class=EvidenceClass.FRAMEWORK_SUPPORTED,
+                    source="CIS Benchmarks / DISA STIGs",
+                    claim="CIS Benchmarks and STIGs define hardening baselines for enterprise systems.",
+                    confidence_contribution=0.86,
+                )
+            )
         else:
-            items.append(EvidenceItem(
-                evidence_class=EvidenceClass.BEST_PRACTICE,
-                source="Enterprise vulnerability management best practices",
-                claim="Compensating control assessment before patch application is a security best practice.",
-                confidence_contribution=0.72,
-            ))
+            items.append(
+                EvidenceItem(
+                    evidence_class=EvidenceClass.BEST_PRACTICE,
+                    source="Enterprise vulnerability management best practices",
+                    claim="Compensating control assessment before patch application is a security best practice.",
+                    confidence_contribution=0.72,
+                )
+            )
         return items
 
     def _build_recommendation(self, request, assessment, evidence, confidence):
@@ -105,19 +115,26 @@ class SecurityAgent(DomainAgent):
         blast = assessment["blast"]
         severity = assessment["severity"]
         tier = (
-            ApprovalTier.TIER_3 if blast == BlastRadius.CROSS_DOMAIN else
-            ApprovalTier.TIER_2 if severity == "critical" and requires_write else
-            ApprovalTier.TIER_1 if requires_write else
-            ApprovalTier.TIER_0
+            ApprovalTier.TIER_3
+            if blast == BlastRadius.CROSS_DOMAIN
+            else ApprovalTier.TIER_2
+            if severity == "critical" and requires_write
+            else ApprovalTier.TIER_1
+            if requires_write
+            else ApprovalTier.TIER_0
         )
-        rollback = [
-            "1. Create system snapshot before remediation",
-            "2. Document current security configuration state",
-            "3. Test patch in isolated environment before production application",
-            "4. Rollback: revert system snapshot",
-            "5. Verify compensating controls are re-enabled post-rollback",
-            "6. Notify SOC of rollback event",
-        ] if requires_write else []
+        rollback = (
+            [
+                "1. Create system snapshot before remediation",
+                "2. Document current security configuration state",
+                "3. Test patch in isolated environment before production application",
+                "4. Rollback: revert system snapshot",
+                "5. Verify compensating controls are re-enabled post-rollback",
+                "6. Notify SOC of rollback event",
+            ]
+            if requires_write
+            else []
+        )
 
         return DomainRecommendation(
             domain=self.domain,

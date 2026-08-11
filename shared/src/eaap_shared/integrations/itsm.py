@@ -32,9 +32,7 @@ class ITSMConnector(ABC):
         """Push EAAP governance decision to a change request."""
 
     @abstractmethod
-    async def get_change_request_state(
-        self, change_request_id: str
-    ) -> Dict[str, Any]:
+    async def get_change_request_state(self, change_request_id: str) -> Dict[str, Any]:
         """Get the current state of a change request."""
 
     @abstractmethod
@@ -68,6 +66,7 @@ class ServiceNowConnector(ITSMConnector):
             return False
         try:
             import httpx
+
             payload = {
                 "work_notes": self._build_work_notes(response),
                 "u_eaap_correlation_id": response.correlation_id,
@@ -98,6 +97,7 @@ class ServiceNowConnector(ITSMConnector):
             return {}
         try:
             import httpx
+
             async with httpx.AsyncClient() as client:
                 resp = await client.get(
                     f"{self._base_url}/api/now/table/change_request/{change_request_id}",
@@ -111,13 +111,12 @@ class ServiceNowConnector(ITSMConnector):
             logger.error("ServiceNow read failed", exc_info=exc)
             return {}
 
-    async def update_change_request(
-        self, change_request_id: str, updates: Dict[str, Any]
-    ) -> bool:
+    async def update_change_request(self, change_request_id: str, updates: Dict[str, Any]) -> bool:
         if not self._base_url:
             return False
         try:
             import httpx
+
             async with httpx.AsyncClient() as client:
                 resp = await client.patch(
                     f"{self._base_url}/api/now/table/change_request/{change_request_id}",
@@ -133,8 +132,7 @@ class ServiceNowConnector(ITSMConnector):
 
     def _build_work_notes(self, response: OrchestrationResponse) -> str:
         rules_passed = [
-            e.rule.value for e in response.governance.rule_evaluations
-            if e.result.value == "PASS"
+            e.rule.value for e in response.governance.rule_evaluations if e.result.value == "PASS"
         ]
         rules_failed = [r.value for r in response.governance.blocking_rules]
         return (
@@ -163,25 +161,31 @@ class JiraServiceDeskConnector(ITSMConnector):
         if not self._base_url:
             return False
         try:
-            import httpx
             import base64
+
+            import httpx
+
             auth = base64.b64encode(f"{self._user_email}:{self._api_token}".encode()).decode()
             comment = {
                 "body": {
                     "type": "doc",
                     "version": 1,
-                    "content": [{
-                        "type": "paragraph",
-                        "content": [{
-                            "type": "text",
-                            "text": (
-                                f"EAAP Governance: {response.governance.verdict.value} | "
-                                f"Confidence: {response.aggregate_confidence:.3f} | "
-                                f"Tier: {response.required_approval_tier.value} | "
-                                f"Correlation: {response.correlation_id}"
-                            ),
-                        }],
-                    }],
+                    "content": [
+                        {
+                            "type": "paragraph",
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": (
+                                        f"EAAP Governance: {response.governance.verdict.value} | "
+                                        f"Confidence: {response.aggregate_confidence:.3f} | "
+                                        f"Tier: {response.required_approval_tier.value} | "
+                                        f"Correlation: {response.correlation_id}"
+                                    ),
+                                }
+                            ],
+                        }
+                    ],
                 }
             }
             async with httpx.AsyncClient() as client:
@@ -200,9 +204,7 @@ class JiraServiceDeskConnector(ITSMConnector):
     async def get_change_request_state(self, change_request_id: str) -> Dict[str, Any]:
         return {}  # Phase 4: implement full Jira issue read
 
-    async def update_change_request(
-        self, change_request_id: str, updates: Dict[str, Any]
-    ) -> bool:
+    async def update_change_request(self, change_request_id: str, updates: Dict[str, Any]) -> bool:
         return False  # Phase 4: implement Jira issue update
 
 

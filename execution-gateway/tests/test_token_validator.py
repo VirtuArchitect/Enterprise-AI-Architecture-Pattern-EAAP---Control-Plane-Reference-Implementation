@@ -15,9 +15,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared" / "src"))
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
+from eaap_gateway.token_validator import TokenValidationError, TokenValidator
 from eaap_shared.enums import BlastRadius, DomainType, ExecutionState
 from eaap_shared.models import ExecutionToken
-from eaap_gateway.token_validator import TokenValidationError, TokenValidator
 
 
 def make_valid_token(**kwargs) -> ExecutionToken:
@@ -37,7 +37,6 @@ def make_valid_token(**kwargs) -> ExecutionToken:
 
 
 class TestTokenValidator:
-
     def setup_method(self):
         self.validator = TokenValidator()
 
@@ -47,9 +46,7 @@ class TestTokenValidator:
         self.validator.validate(token, "operator@enterprise.com", "read")
 
     def test_expired_token_blocked(self):
-        token = make_valid_token(
-            expires_at=datetime.now(timezone.utc) - timedelta(hours=1)
-        )
+        token = make_valid_token(expires_at=datetime.now(timezone.utc) - timedelta(hours=1))
         with pytest.raises(TokenValidationError) as exc_info:
             self.validator.validate(token, "operator@enterprise.com", "read")
         assert exc_info.value.code == "TOKEN_WINDOW_EXPIRED"

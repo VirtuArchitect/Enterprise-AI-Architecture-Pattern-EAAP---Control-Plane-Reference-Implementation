@@ -12,10 +12,10 @@ Mandatory structural components (EAAP-ARCH-001 §4):
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from eaap_shared.confidence import compute_evidence_confidence, derive_lowest_evidence_class
-from eaap_shared.enums import ApprovalTier, BlastRadius, DomainType, EvidenceClass
+from eaap_shared.enums import DomainType
 from eaap_shared.logging import get_logger
 from eaap_shared.models import (
     DomainRecommendation,

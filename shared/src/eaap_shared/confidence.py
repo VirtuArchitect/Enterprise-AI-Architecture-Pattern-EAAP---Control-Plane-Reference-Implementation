@@ -6,7 +6,7 @@ Confidence < threshold triggers Conditional Override (escalation), not blocking.
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 from .enums import ApprovalTier, EvidenceClass, GoverningRule, GoverningRuleResult
 from .models import (
@@ -29,10 +29,10 @@ EVIDENCE_CLASS_WEIGHTS: Dict[EvidenceClass, float] = {
 # Below PROCEED threshold → ESCALATE (Conditional Override)
 # Below BLOCK threshold → BLOCK
 CONFIDENCE_THRESHOLDS: Dict[str, float] = {
-    "proceed_automated": 0.85,   # T0: fully automated
-    "proceed_tier1": 0.70,       # T1: single approver
-    "proceed_tier2": 0.55,       # T2: dual approver
-    "escalate_minimum": 0.40,    # Below this → BLOCK regardless of tier
+    "proceed_automated": 0.85,  # T0: fully automated
+    "proceed_tier1": 0.70,  # T1: single approver
+    "proceed_tier2": 0.55,  # T2: dual approver
+    "escalate_minimum": 0.40,  # Below this → BLOCK regardless of tier
 }
 
 
@@ -113,7 +113,12 @@ def required_approval_tier_from_confidence(
         return ApprovalTier.TIER_3, True
 
     # Tier is the higher (more restrictive) of confidence-derived and blast-radius-derived
-    tier_order = [ApprovalTier.TIER_0, ApprovalTier.TIER_1, ApprovalTier.TIER_2, ApprovalTier.TIER_3]
+    tier_order = [
+        ApprovalTier.TIER_0,
+        ApprovalTier.TIER_1,
+        ApprovalTier.TIER_2,
+        ApprovalTier.TIER_3,
+    ]
     confidence_idx = tier_order.index(confidence_tier)
     blast_idx = tier_order.index(max_blast_radius_tier)
     final_tier = tier_order[max(confidence_idx, blast_idx)]
@@ -128,8 +133,7 @@ def evaluate_gr_003(
 ) -> GoverningRuleEvaluation:
     """Evaluate GR-003: Confidence must be quantified."""
     all_have_confidence = all(
-        hasattr(r, "confidence_score") and 0.0 <= r.confidence_score <= 1.0
-        for r in recommendations
+        hasattr(r, "confidence_score") and 0.0 <= r.confidence_score <= 1.0 for r in recommendations
     )
     if not recommendations:
         return GoverningRuleEvaluation(

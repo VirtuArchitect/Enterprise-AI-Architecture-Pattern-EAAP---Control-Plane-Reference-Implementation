@@ -4,9 +4,6 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from fastapi import APIRouter, Header, HTTPException, status
-from pydantic import BaseModel
-
 from eaap_shared.logging import bind_request_context, clear_request_context, get_logger
 from eaap_shared.models import (
     ConflictRecord,
@@ -16,6 +13,8 @@ from eaap_shared.models import (
     OrchestrationRequest,
     RollbackPlan,
 )
+from fastapi import APIRouter, Header, HTTPException, status
+from pydantic import BaseModel
 
 from ..engine import GovernanceEngine
 

@@ -46,9 +46,7 @@ class AgentRegistry:
     Enforces domain isolation per GR-010 - each domain has exactly one agent.
     """
 
-    def __init__(
-        self, agent_classes: Optional[Dict[DomainType, Type[DomainAgent]]] = None
-    ) -> None:
+    def __init__(self, agent_classes: Optional[Dict[DomainType, Type[DomainAgent]]] = None) -> None:
         self._agents: Dict[DomainType, DomainAgent] = {}
         classes = agent_classes or _DEFAULT_AGENTS
         for domain, cls in classes.items():

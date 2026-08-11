@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import datetime, timezone
 from typing import List, Optional
 
@@ -17,7 +16,6 @@ logger = get_logger(__name__)
 
 
 class TokenRepository:
-
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 

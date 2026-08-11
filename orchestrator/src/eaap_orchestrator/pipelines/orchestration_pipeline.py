@@ -10,11 +10,10 @@ This pipeline is the authoritative implementation of the EAAP orchestration logi
 
 from __future__ import annotations
 
-import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from eaap_shared.confidence import aggregate_domain_confidences, derive_lowest_evidence_class
+from eaap_shared.confidence import aggregate_domain_confidences
 from eaap_shared.enums import (
     ApprovalTier,
     BlastRadius,
@@ -55,8 +54,8 @@ class OrchestrationPipeline:
     - Conflict resolver
     - Approval router
 
-    In Phase 1, domain agent calls are stubbed - the pipeline structure
-    is complete and production-ready. Real agent integration occurs in Phase 2.
+    In Phase 1, domain agent calls are stubbed. The pipeline structure is
+    reference-grade, with real agent integration planned for later phases.
     """
 
     def __init__(
@@ -101,9 +100,7 @@ class OrchestrationPipeline:
         logger.info("Confidence aggregated", confidence=aggregate_confidence)
 
         # Step 5: Governance evaluation
-        governance_decision = await self._evaluate_governance(
-            request, recommendations, conflicts
-        )
+        governance_decision = await self._evaluate_governance(request, recommendations, conflicts)
         logger.info(
             "Governance decision",
             verdict=governance_decision.verdict,
@@ -146,9 +143,12 @@ class OrchestrationPipeline:
             execution_token=execution_token,
             summary_for_approver=self._build_approver_summary(
                 approval_request, governance_decision, recommendations
-            ) if approval_request else None,
+            )
+            if approval_request
+            else None,
             cab_integration_payload=self._build_cab_payload(request, governance_decision)
-            if request.change_request_id else None,
+            if request.change_request_id
+            else None,
         )
 
         logger.info(
@@ -260,8 +260,12 @@ class OrchestrationPipeline:
         # Check for blast radius disagreements
         blast_radii = {r.domain: r.blast_radius for r in recommendations}
         tier_order = [
-            BlastRadius.NONE, BlastRadius.MINIMAL, BlastRadius.LOCAL,
-            BlastRadius.DOMAIN, BlastRadius.CROSS_DOMAIN, BlastRadius.PLATFORM,
+            BlastRadius.NONE,
+            BlastRadius.MINIMAL,
+            BlastRadius.LOCAL,
+            BlastRadius.DOMAIN,
+            BlastRadius.CROSS_DOMAIN,
+            BlastRadius.PLATFORM,
         ]
         radii_values = list(blast_radii.values())
         if radii_values:
@@ -269,8 +273,7 @@ class OrchestrationPipeline:
             min_idx = min(tier_order.index(r) for r in radii_values)
             if max_idx - min_idx >= 2:  # Significant divergence
                 conflicting = [
-                    d for d, r in blast_radii.items()
-                    if tier_order.index(r) in (min_idx, max_idx)
+                    d for d, r in blast_radii.items() if tier_order.index(r) in (min_idx, max_idx)
                 ]
                 conflicts.append(
                     ConflictRecord(
@@ -298,14 +301,16 @@ class OrchestrationPipeline:
         for conflict in conflicts:
             if conflict.resolution_strategy == ConflictResolution.MOST_CONSERVATIVE:
                 resolved.append(
-                    conflict.model_copy(update={
-                        "resolved_at": now,
-                        "resolved_by": "governance-engine/gr006-conservative",
-                        "resolution_notes": (
-                            "GR-006: Most conservative recommendation applied. "
-                            "Highest blast radius and lowest confidence governs."
-                        ),
-                    })
+                    conflict.model_copy(
+                        update={
+                            "resolved_at": now,
+                            "resolved_by": "governance-engine/gr006-conservative",
+                            "resolution_notes": (
+                                "GR-006: Most conservative recommendation applied. "
+                                "Highest blast radius and lowest confidence governs."
+                            ),
+                        }
+                    )
                 )
             else:
                 resolved.append(conflict)
@@ -325,6 +330,7 @@ class OrchestrationPipeline:
 
         # Phase 1: inline governance evaluation
         from eaap_governance.engine import GovernanceEngine  # type: ignore[import]
+
         engine = GovernanceEngine()
         return engine.evaluate(request, recommendations, conflicts)
 
@@ -340,13 +346,11 @@ class OrchestrationPipeline:
         if governance.verdict == GovernanceVerdict.BLOCK:
             rec_text = (
                 "REQUEST BLOCKED: Governance evaluation has produced a BLOCK verdict. "
-                "No execution may proceed. "
-                + governance.rationale
+                "No execution may proceed. " + governance.rationale
             )
             rationale = (
                 f"Blocked by governing rule(s): "
-                f"{', '.join(r.value for r in governance.blocking_rules)}. "
-                + governance.rationale
+                f"{', '.join(r.value for r in governance.blocking_rules)}. " + governance.rationale
             )
             return rec_text, rationale
 
@@ -377,8 +381,7 @@ class OrchestrationPipeline:
             f"AUTHORITATIVE RECOMMENDATION (confidence: {governance.aggregate_confidence:.2f}, "
             f"tier: {governance.required_approval_tier.value})\n\n"
             f"Primary assessment (domain: {anchor.domain.value}):\n{anchor.recommendation}\n\n"
-            f"Domain assessments:\n{domain_summaries}"
-            + conflict_note
+            f"Domain assessments:\n{domain_summaries}" + conflict_note
         )
 
         rationale = (
@@ -516,8 +519,7 @@ class OrchestrationPipeline:
             "aggregate_confidence": governance.aggregate_confidence,
             "required_approval_tier": governance.required_approval_tier.value,
             "governing_rules_passed": [
-                e.rule.value for e in governance.rule_evaluations
-                if e.result.value == "PASS"
+                e.rule.value for e in governance.rule_evaluations if e.result.value == "PASS"
             ],
             "governing_rules_failed": [r.value for r in governance.blocking_rules],
             "warnings": governance.warnings,

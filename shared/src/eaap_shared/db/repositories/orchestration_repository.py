@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import List, Optional
+from typing import Optional
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,7 +15,6 @@ logger = get_logger(__name__)
 
 
 class OrchestrationRepository:
-
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 

@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import hashlib
 import os
+import uuid
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, List, Optional
 
 from eaap_shared.enums import DomainType, EvidenceClass
 from eaap_shared.logging import get_logger
@@ -59,7 +60,6 @@ class DocumentIngester:
     def _init_client(self) -> Optional[Any]:
         try:
             from qdrant_client import QdrantClient
-            from qdrant_client.models import Distance, VectorParams
             client = QdrantClient(url=QDRANT_URL)
             logger.info("Qdrant ingestion client initialised")
             return client
@@ -106,7 +106,7 @@ class DocumentIngester:
                     "document_hash": doc_hash,
                     "claim": chunk[:200],
                 }
-                point_id = hashlib.md5(f"{doc_hash}:{i}".encode()).hexdigest()
+                point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{doc_hash}:{i}"))
                 from qdrant_client.models import PointStruct
                 self._client.upsert(
                     collection_name=collection,

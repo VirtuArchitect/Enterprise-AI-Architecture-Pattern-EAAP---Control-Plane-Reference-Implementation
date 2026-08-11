@@ -6,6 +6,7 @@ from typing import Any, Dict, List
 
 from eaap_shared.enums import ApprovalTier, BlastRadius, DomainType, EvidenceClass
 from eaap_shared.models import DomainRecommendation, EvidenceItem, OrchestrationRequest
+
 from ..base_agent import DomainAgent
 
 
@@ -115,7 +116,7 @@ class AutomationAgent(DomainAgent):
             correlation_id=request.correlation_id,
             recommendation=(
                 f"[Automation] {assessment['assessment']}\n"
-                + (f"WARNING: Destructive operation detected.\n" if is_destructive else "")
+                + ("WARNING: Destructive operation detected.\n" if is_destructive else "")
                 + "\nConsiderations:\n"
                 + "\n".join(f"  - {c}" for c in assessment["considerations"])
             ),

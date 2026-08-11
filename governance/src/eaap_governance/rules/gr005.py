@@ -20,7 +20,6 @@ from .base import RuleEvaluator
 
 
 class GR005Evaluator(RuleEvaluator):
-
     def __init__(self, conflicts: List[ConflictRecord]) -> None:
         self._conflicts = conflicts
 
@@ -48,8 +47,7 @@ class GR005Evaluator(RuleEvaluator):
         unresolved = [c for c in self._conflicts if c.resolved_at is None]
         if unresolved:
             domain_pairs = [
-                f"[{', '.join(d.value for d in c.conflicting_domains)}]"
-                for c in unresolved
+                f"[{', '.join(d.value for d in c.conflicting_domains)}]" for c in unresolved
             ]
             return GoverningRuleEvaluation(
                 rule=self.rule,
@@ -66,8 +64,7 @@ class GR005Evaluator(RuleEvaluator):
             rule=self.rule,
             result=GoverningRuleResult.PASS,
             rationale=(
-                f"All {len(self._conflicts)} conflict(s) have been resolved. "
-                "GR-005 satisfied."
+                f"All {len(self._conflicts)} conflict(s) have been resolved. GR-005 satisfied."
             ),
             blocking=False,
         )

@@ -5,11 +5,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Header, HTTPException, status
-from pydantic import BaseModel
-
 from eaap_shared.logging import bind_request_context, clear_request_context, get_logger
 from eaap_shared.models import ExecutionToken, RollbackPlan
+from fastapi import APIRouter, Header, HTTPException, status
+from pydantic import BaseModel
 
 from ..gateway import AutomationGateway, ExecutionRequest
 from ..token_validator import TokenValidationError

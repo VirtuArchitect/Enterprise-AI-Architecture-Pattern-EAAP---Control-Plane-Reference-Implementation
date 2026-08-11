@@ -266,7 +266,7 @@ export function RequestPage() {
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const mutation = useMutation<OrchestrationResponse, Error, OrchestrationRequest>({
-    mutationFn: submitRequest,
+    mutationFn: (request) => submitRequest(request),
   });
 
   function handleSubmit(e: React.FormEvent) {

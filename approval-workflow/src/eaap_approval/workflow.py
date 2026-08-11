@@ -19,11 +19,8 @@ from eaap_shared.logging import get_logger
 from eaap_shared.models import (
     ApprovalDecision,
     ApprovalRequest,
-    ExecutionToken,
-    GovernanceDecision,
     OrchestrationRequest,
     OrchestrationResponse,
-    RollbackPlan,
 )
 
 logger = get_logger(__name__)

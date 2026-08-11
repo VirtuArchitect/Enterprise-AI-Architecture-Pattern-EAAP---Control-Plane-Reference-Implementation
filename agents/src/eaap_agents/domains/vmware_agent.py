@@ -5,12 +5,16 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from eaap_shared.enums import ApprovalTier, BlastRadius, DomainType, EvidenceClass
-from eaap_shared.models import DomainRecommendation, EvidenceBundle, EvidenceItem, OrchestrationRequest
+from eaap_shared.models import (
+    DomainRecommendation,
+    EvidenceItem,
+    OrchestrationRequest,
+)
+
 from ..base_agent import DomainAgent
 
 
 class VMwareAgent(DomainAgent):
-
     @property
     def domain(self) -> DomainType:
         return DomainType.VMWARE
@@ -81,16 +85,22 @@ class VMwareAgent(DomainAgent):
     def _build_recommendation(self, request, assessment, evidence, confidence):
         requires_write = assessment["requires_write"]
         tier = ApprovalTier.TIER_1 if requires_write else ApprovalTier.TIER_0
-        blast = BlastRadius.DOMAIN if assessment["op_type"] == "cluster_operation" else (
-            BlastRadius.LOCAL if requires_write else BlastRadius.NONE
+        blast = (
+            BlastRadius.DOMAIN
+            if assessment["op_type"] == "cluster_operation"
+            else (BlastRadius.LOCAL if requires_write else BlastRadius.NONE)
         )
-        rollback = [
-            "1. Create VM/datastore snapshots before operation",
-            "2. Document current DRS/HA configuration",
-            "3. Export vCenter configuration backup",
-            "4. Rollback: revert snapshots or restore vCenter backup",
-            "5. Verify cluster health post-rollback",
-        ] if requires_write else []
+        rollback = (
+            [
+                "1. Create VM/datastore snapshots before operation",
+                "2. Document current DRS/HA configuration",
+                "3. Export vCenter configuration backup",
+                "4. Rollback: revert snapshots or restore vCenter backup",
+                "5. Verify cluster health post-rollback",
+            ]
+            if requires_write
+            else []
+        )
 
         return DomainRecommendation(
             domain=self.domain,

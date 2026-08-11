@@ -3,11 +3,6 @@
 import os
 from typing import List
 
-from fastapi import FastAPI, Request, status
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel
-
 from eaap_shared.logging import configure_logging, get_logger
 from eaap_shared.models import (
     DomainRecommendation,
@@ -16,6 +11,10 @@ from eaap_shared.models import (
     PolicyViolation,
     ServiceHealth,
 )
+from fastapi import FastAPI, Request, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 from .policies import PolicyEngine
 

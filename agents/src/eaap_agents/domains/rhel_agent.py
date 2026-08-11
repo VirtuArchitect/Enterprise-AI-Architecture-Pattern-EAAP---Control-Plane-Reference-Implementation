@@ -6,11 +6,11 @@ from typing import Any, Dict, List
 
 from eaap_shared.enums import ApprovalTier, BlastRadius, DomainType, EvidenceClass
 from eaap_shared.models import DomainRecommendation, EvidenceItem, OrchestrationRequest
+
 from ..base_agent import DomainAgent
 
 
 class RHELAgent(DomainAgent):
-
     @property
     def domain(self) -> DomainType:
         return DomainType.RHEL
@@ -25,7 +25,9 @@ class RHELAgent(DomainAgent):
             op_type = "kernel_operation"
             requires_write = True
             blast = BlastRadius.DOMAIN
-        elif any(k in intent for k in ["rpm", "yum", "dnf", "package", "update", "patch", "errata"]):
+        elif any(
+            k in intent for k in ["rpm", "yum", "dnf", "package", "update", "patch", "errata"]
+        ):
             op_type = "package_operation"
             requires_write = True
             blast = BlastRadius.LOCAL
@@ -35,11 +37,15 @@ class RHELAgent(DomainAgent):
             blast = BlastRadius.DOMAIN
         elif any(k in intent for k in ["systemd", "service", "unit", "daemon"]):
             op_type = "service_operation"
-            requires_write = any(k in intent for k in ["enable", "disable", "stop", "start", "restart"])
+            requires_write = any(
+                k in intent for k in ["enable", "disable", "stop", "start", "restart"]
+            )
             blast = BlastRadius.LOCAL if requires_write else BlastRadius.NONE
         elif any(k in intent for k in ["lvm", "vg", "lv", "pv", "filesystem", "xfs", "ext4"]):
             op_type = "storage_operation"
-            requires_write = any(k in intent for k in ["create", "delete", "resize", "extend", "reduce"])
+            requires_write = any(
+                k in intent for k in ["create", "delete", "resize", "extend", "reduce"]
+            )
             blast = BlastRadius.LOCAL if requires_write else BlastRadius.NONE
         else:
             op_type = "assessment"
@@ -93,18 +99,24 @@ class RHELAgent(DomainAgent):
         op = assessment["op_type"]
         blast = assessment["blast"]
         tier = (
-            ApprovalTier.TIER_2 if op in ("kernel_operation", "selinux_operation") else
-            ApprovalTier.TIER_1 if requires_write else
-            ApprovalTier.TIER_0
+            ApprovalTier.TIER_2
+            if op in ("kernel_operation", "selinux_operation")
+            else ApprovalTier.TIER_1
+            if requires_write
+            else ApprovalTier.TIER_0
         )
-        rollback = [
-            "1. Create filesystem snapshot (LVM snapshot or VM snapshot)",
-            "2. Record current kernel version: uname -r",
-            "3. Record current package state: rpm -qa > /tmp/packages-before.txt",
-            "4. Rollback: boot previous kernel entry from GRUB menu",
-            "5. For packages: yum history undo <transaction-id>",
-            "6. Verify system services post-rollback: systemctl list-units --failed",
-        ] if requires_write else []
+        rollback = (
+            [
+                "1. Create filesystem snapshot (LVM snapshot or VM snapshot)",
+                "2. Record current kernel version: uname -r",
+                "3. Record current package state: rpm -qa > /tmp/packages-before.txt",
+                "4. Rollback: boot previous kernel entry from GRUB menu",
+                "5. For packages: yum history undo <transaction-id>",
+                "6. Verify system services post-rollback: systemctl list-units --failed",
+            ]
+            if requires_write
+            else []
+        )
 
         return DomainRecommendation(
             domain=self.domain,

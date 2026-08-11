@@ -5,12 +5,16 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from eaap_shared.enums import ApprovalTier, BlastRadius, DomainType, EvidenceClass
-from eaap_shared.models import DomainRecommendation, EvidenceBundle, EvidenceItem, OrchestrationRequest
+from eaap_shared.models import (
+    DomainRecommendation,
+    EvidenceItem,
+    OrchestrationRequest,
+)
+
 from ..base_agent import DomainAgent
 
 
 class NetAppAgent(DomainAgent):
-
     @property
     def domain(self) -> DomainType:
         return DomainType.NETAPP
@@ -26,7 +30,9 @@ class NetAppAgent(DomainAgent):
             requires_write = "break" in intent or "resync" in intent or "update" in intent
         elif any(k in intent for k in ["volume", "flexvol", "qtree", "quota"]):
             op_type = "volume_operation"
-            requires_write = "create" in intent or "delete" in intent or "resize" in intent or "move" in intent
+            requires_write = (
+                "create" in intent or "delete" in intent or "resize" in intent or "move" in intent
+            )
         elif any(k in intent for k in ["aggregate", "aggr", "disk", "raid"]):
             op_type = "aggregate_operation"
             requires_write = True
@@ -84,19 +90,27 @@ class NetAppAgent(DomainAgent):
     def _build_recommendation(self, request, assessment, evidence, confidence):
         requires_write = assessment["requires_write"]
         op = assessment["op_type"]
-        tier = ApprovalTier.TIER_2 if op == "aggregate_operation" else (
-            ApprovalTier.TIER_1 if requires_write else ApprovalTier.TIER_0
+        tier = (
+            ApprovalTier.TIER_2
+            if op == "aggregate_operation"
+            else (ApprovalTier.TIER_1 if requires_write else ApprovalTier.TIER_0)
         )
-        blast = BlastRadius.DOMAIN if op in ("aggregate_operation", "replication_operation") else (
-            BlastRadius.LOCAL if requires_write else BlastRadius.NONE
+        blast = (
+            BlastRadius.DOMAIN
+            if op in ("aggregate_operation", "replication_operation")
+            else (BlastRadius.LOCAL if requires_write else BlastRadius.NONE)
         )
-        rollback = [
-            "1. Create SnapVault/snapshot backup of affected volumes",
-            "2. Record current aggregate and volume states",
-            "3. Document SnapMirror relationship status",
-            "4. Rollback: restore from snapshot or re-establish SnapMirror",
-            "5. Verify data accessibility post-rollback",
-        ] if requires_write else []
+        rollback = (
+            [
+                "1. Create SnapVault/snapshot backup of affected volumes",
+                "2. Record current aggregate and volume states",
+                "3. Document SnapMirror relationship status",
+                "4. Rollback: restore from snapshot or re-establish SnapMirror",
+                "5. Verify data accessibility post-rollback",
+            ]
+            if requires_write
+            else []
+        )
 
         return DomainRecommendation(
             domain=self.domain,

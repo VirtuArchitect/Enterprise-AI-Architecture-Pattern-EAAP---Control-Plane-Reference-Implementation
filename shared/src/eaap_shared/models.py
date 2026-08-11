@@ -15,13 +15,11 @@ from .enums import (
     ConflictResolution,
     DomainType,
     EvidenceClass,
-    ExecutionPhase,
     ExecutionState,
     GovernanceVerdict,
     GoverningRule,
     GoverningRuleResult,
     OrchestrationDecision,
-    TrustDomain,
 )
 
 
@@ -37,6 +35,7 @@ def _new_id() -> str:
 # Evidence
 # ---------------------------------------------------------------------------
 
+
 class EvidenceItem(BaseModel):
     """A single piece of evidence supporting a domain agent recommendation."""
 
@@ -47,8 +46,7 @@ class EvidenceItem(BaseModel):
     excerpt: Optional[str] = Field(None, description="Verbatim excerpt from source")
     retrieval_timestamp: datetime = Field(default_factory=_utcnow)
     confidence_contribution: float = Field(
-        ..., ge=0.0, le=1.0,
-        description="How much this evidence contributes to overall confidence"
+        ..., ge=0.0, le=1.0, description="How much this evidence contributes to overall confidence"
     )
 
 
@@ -59,8 +57,7 @@ class EvidenceBundle(BaseModel):
     domain: DomainType
     items: List[EvidenceItem] = Field(default_factory=list)
     aggregate_confidence: float = Field(
-        ..., ge=0.0, le=1.0,
-        description="Weighted aggregate confidence from all evidence items"
+        ..., ge=0.0, le=1.0, description="Weighted aggregate confidence from all evidence items"
     )
     lowest_class: EvidenceClass = Field(
         ..., description="Worst (lowest confidence) evidence class in this bundle"
@@ -77,6 +74,7 @@ class EvidenceBundle(BaseModel):
 # Domain Agent Outputs
 # ---------------------------------------------------------------------------
 
+
 class DomainRecommendation(BaseModel):
     """Structured output from a domain agent per EAAP-ARCH-001 §4."""
 
@@ -89,8 +87,7 @@ class DomainRecommendation(BaseModel):
     rationale: str = Field(..., description="Structured rationale for the recommendation")
 
     confidence_score: float = Field(
-        ..., ge=0.0, le=1.0,
-        description="Domain agent confidence in this recommendation"
+        ..., ge=0.0, le=1.0, description="Domain agent confidence in this recommendation"
     )
     evidence: EvidenceBundle
 
@@ -99,15 +96,12 @@ class DomainRecommendation(BaseModel):
 
     preconditions: List[str] = Field(default_factory=list)
     rollback_steps: List[str] = Field(
-        default_factory=list,
-        description="Required per GR-009 before any execution token is issued"
+        default_factory=list, description="Required per GR-009 before any execution token is issued"
     )
-    idempotency_key: Optional[str] = Field(
-        None, description="Enables safe re-execution detection"
-    )
+    idempotency_key: Optional[str] = Field(None, description="Enables safe re-execution detection")
     contraindications: List[str] = Field(
         default_factory=list,
-        description="Conditions under which this recommendation must NOT be executed"
+        description="Conditions under which this recommendation must NOT be executed",
     )
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
@@ -115,6 +109,7 @@ class DomainRecommendation(BaseModel):
 # ---------------------------------------------------------------------------
 # Conflict Detection
 # ---------------------------------------------------------------------------
+
 
 class ConflictRecord(BaseModel):
     """Detected conflict between domain recommendations."""
@@ -137,6 +132,7 @@ class ConflictRecord(BaseModel):
 # Governance Evaluation
 # ---------------------------------------------------------------------------
 
+
 class GoverningRuleEvaluation(BaseModel):
     """Result of evaluating a single governing rule (GR-001 to GR-011)."""
 
@@ -144,9 +140,7 @@ class GoverningRuleEvaluation(BaseModel):
     result: GoverningRuleResult
     rationale: str
     evaluated_at: datetime = Field(default_factory=_utcnow)
-    blocking: bool = Field(
-        ..., description="If True and result is FAIL, execution is blocked"
-    )
+    blocking: bool = Field(..., description="If True and result is FAIL, execution is blocked")
 
 
 class GovernanceDecision(BaseModel):
@@ -167,14 +161,14 @@ class GovernanceDecision(BaseModel):
 
     rationale: str
     conditional_override_applicable: bool = Field(
-        False,
-        description="True when Conditional Override escalation path is triggered"
+        False, description="True when Conditional Override escalation path is triggered"
     )
 
 
 # ---------------------------------------------------------------------------
 # Execution Tokens (GR-007, GR-009)
 # ---------------------------------------------------------------------------
+
 
 class ExecutionToken(BaseModel):
     """Time-bound, RBAC-enforced execution authorisation token per EAAP-ARCH execution model."""
@@ -190,7 +184,7 @@ class ExecutionToken(BaseModel):
 
     allowed_actions: List[str] = Field(
         ...,
-        description="Explicit allowlist of permitted actions (deny by default outside this list)"
+        description="Explicit allowlist of permitted actions (deny by default outside this list)",
     )
     target_domain: DomainType
     target_resources: List[str] = Field(default_factory=list)
@@ -199,8 +193,7 @@ class ExecutionToken(BaseModel):
     rollback_plan_id: str = Field(..., description="Required rollback plan reference (GR-009)")
 
     idempotency_key: str = Field(
-        default_factory=_new_id,
-        description="Prevents duplicate execution"
+        default_factory=_new_id, description="Prevents duplicate execution"
     )
     revocation_reason: Optional[str] = None
     revoked_at: Optional[datetime] = None
@@ -210,6 +203,7 @@ class ExecutionToken(BaseModel):
 # ---------------------------------------------------------------------------
 # Orchestration Request / Response
 # ---------------------------------------------------------------------------
+
 
 class OrchestrationRequest(BaseModel):
     """Incoming request to the EAAP Orchestrator."""
@@ -223,11 +217,10 @@ class OrchestrationRequest(BaseModel):
     intent: str = Field(..., description="Natural language or structured intent statement")
     context: Dict[str, Any] = Field(
         default_factory=dict,
-        description="Additional context, infrastructure state, or prior history"
+        description="Additional context, infrastructure state, or prior history",
     )
     requested_domains: Optional[List[DomainType]] = Field(
-        None,
-        description="If None, orchestrator classifies and delegates automatically"
+        None, description="If None, orchestrator classifies and delegates automatically"
     )
     urgency: Optional[str] = Field(
         None, description="Low / Medium / High - informs approval tier routing"
@@ -270,6 +263,7 @@ class OrchestrationResponse(BaseModel):
 # Audit Events (GR-008 - Immutable Audit Trail)
 # ---------------------------------------------------------------------------
 
+
 class AuditEvent(BaseModel):
     """Immutable audit event - records are append-only and never modified."""
 
@@ -299,6 +293,7 @@ class AuditEvent(BaseModel):
 # ---------------------------------------------------------------------------
 # Approval Workflow
 # ---------------------------------------------------------------------------
+
 
 class ApprovalRequest(BaseModel):
     """Request for human approval per tiered approval model."""
@@ -338,6 +333,7 @@ class ApprovalDecision(BaseModel):
 # Rollback Plan (GR-009)
 # ---------------------------------------------------------------------------
 
+
 class RollbackPlan(BaseModel):
     """Mandatory rollback plan - must exist before execution token is issued (GR-009)."""
 
@@ -362,6 +358,7 @@ class RollbackPlan(BaseModel):
 # Policy
 # ---------------------------------------------------------------------------
 
+
 class PolicyViolation(BaseModel):
     """A policy violation detected by the Policy Engine."""
 
@@ -382,6 +379,7 @@ class PolicyViolation(BaseModel):
 # ---------------------------------------------------------------------------
 # Health / Service Metadata
 # ---------------------------------------------------------------------------
+
 
 class ServiceHealth(BaseModel):
     """Standard health response for all EAAP services."""

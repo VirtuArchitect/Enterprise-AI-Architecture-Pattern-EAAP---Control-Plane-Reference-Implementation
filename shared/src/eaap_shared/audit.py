@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from .enums import AuditEventType, DomainType, GovernanceVerdict, GoverningRule
@@ -47,25 +46,27 @@ def verify_chain(events: List[AuditEvent]) -> List[Dict[str, Any]]:
     previous_hash: Optional[str] = None
 
     for i, event in enumerate(events):
-        expected_hash = _hash_event(
-            event.model_copy(update={"event_hash": None})
-        )
+        expected_hash = _hash_event(event.model_copy(update={"event_hash": None}))
         if event.event_hash != expected_hash:
-            violations.append({
-                "index": i,
-                "event_id": event.event_id,
-                "violation": "hash_mismatch",
-                "stored_hash": event.event_hash,
-                "computed_hash": expected_hash,
-            })
+            violations.append(
+                {
+                    "index": i,
+                    "event_id": event.event_id,
+                    "violation": "hash_mismatch",
+                    "stored_hash": event.event_hash,
+                    "computed_hash": expected_hash,
+                }
+            )
         if i > 0 and event.previous_event_hash != previous_hash:
-            violations.append({
-                "index": i,
-                "event_id": event.event_id,
-                "violation": "chain_broken",
-                "expected_previous": previous_hash,
-                "stored_previous": event.previous_event_hash,
-            })
+            violations.append(
+                {
+                    "index": i,
+                    "event_id": event.event_id,
+                    "violation": "chain_broken",
+                    "expected_previous": previous_hash,
+                    "stored_previous": event.previous_event_hash,
+                }
+            )
         previous_hash = event.event_hash
 
     return violations

@@ -1,0 +1,21 @@
+flowchart TD
+    intent["Enterprise intent"]
+    orch["Orchestration layer<br/>classify, delegate, aggregate"]
+    agents["Domain intelligence layer<br/>bounded domain agents"]
+    evidence["Knowledge and evidence layer<br/>classified evidence and provenance"]
+    gov["Governance layer<br/>GR-001 to GR-011"]
+    approval["Human approval<br/>tiered authority and accountability"]
+    gateway["Execution layer<br/>controlled automation gateway"]
+    systems["Enterprise systems<br/>operational targets"]
+    audit["Audit and traceability layer<br/>tamper-evident record"]
+
+    intent --> orch
+    orch --> agents
+    agents --> evidence
+    evidence --> gov
+    gov --> approval
+    approval --> gateway
+    gateway --> systems
+    gateway --> audit
+    gov --> audit
+    orch --> audit

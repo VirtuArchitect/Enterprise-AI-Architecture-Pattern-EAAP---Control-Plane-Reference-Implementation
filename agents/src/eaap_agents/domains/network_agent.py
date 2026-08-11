@@ -6,11 +6,11 @@ from typing import Any, Dict, List
 
 from eaap_shared.enums import ApprovalTier, BlastRadius, DomainType, EvidenceClass
 from eaap_shared.models import DomainRecommendation, EvidenceItem, OrchestrationRequest
+
 from ..base_agent import DomainAgent
 
 
 class NetworkAgent(DomainAgent):
-
     @property
     def domain(self) -> DomainType:
         return DomainType.NETWORK
@@ -23,11 +23,15 @@ class NetworkAgent(DomainAgent):
         intent = request.intent.lower()
         if any(k in intent for k in ["bgp", "ospf", "routing", "route", "prefix"]):
             op_type = "routing_operation"
-            requires_write = any(k in intent for k in ["add", "remove", "modify", "redistribute", "summarise"])
+            requires_write = any(
+                k in intent for k in ["add", "remove", "modify", "redistribute", "summarise"]
+            )
             blast = BlastRadius.CROSS_DOMAIN if requires_write else BlastRadius.NONE
         elif any(k in intent for k in ["vlan", "trunk", "access port", "802.1q"]):
             op_type = "vlan_operation"
-            requires_write = any(k in intent for k in ["add", "remove", "create", "delete", "modify"])
+            requires_write = any(
+                k in intent for k in ["add", "remove", "create", "delete", "modify"]
+            )
             blast = BlastRadius.DOMAIN if requires_write else BlastRadius.NONE
         elif any(k in intent for k in ["firewall", "acl", "access-list", "nsg", "rule", "policy"]):
             op_type = "firewall_operation"
@@ -89,19 +93,26 @@ class NetworkAgent(DomainAgent):
         op = assessment["op_type"]
         blast = assessment["blast"]
         tier = (
-            ApprovalTier.TIER_3 if blast == BlastRadius.CROSS_DOMAIN else
-            ApprovalTier.TIER_2 if blast == BlastRadius.DOMAIN else
-            ApprovalTier.TIER_1 if requires_write else
-            ApprovalTier.TIER_0
+            ApprovalTier.TIER_3
+            if blast == BlastRadius.CROSS_DOMAIN
+            else ApprovalTier.TIER_2
+            if blast == BlastRadius.DOMAIN
+            else ApprovalTier.TIER_1
+            if requires_write
+            else ApprovalTier.TIER_0
         )
-        rollback = [
-            "1. Export current running configuration (copy run start / show run > backup.cfg)",
-            "2. Capture routing table state: show ip route / show bgp summary",
-            "3. Document VLAN database state",
-            "4. Rollback: load configuration backup via out-of-band console",
-            "5. Verify routing convergence and connectivity post-rollback",
-            "6. Confirm OOB management is not impacted",
-        ] if requires_write else []
+        rollback = (
+            [
+                "1. Export current running configuration (copy run start / show run > backup.cfg)",
+                "2. Capture routing table state: show ip route / show bgp summary",
+                "3. Document VLAN database state",
+                "4. Rollback: load configuration backup via out-of-band console",
+                "5. Verify routing convergence and connectivity post-rollback",
+                "6. Confirm OOB management is not impacted",
+            ]
+            if requires_write
+            else []
+        )
 
         return DomainRecommendation(
             domain=self.domain,

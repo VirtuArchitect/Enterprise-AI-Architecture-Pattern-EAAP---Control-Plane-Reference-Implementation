@@ -65,13 +65,14 @@ class EventBus:
     """
 
     def __init__(self) -> None:
-        self._nc = None   # NATS connection
-        self._js = None   # JetStream context
+        self._nc = None  # NATS connection
+        self._js = None  # JetStream context
 
     async def connect(self) -> None:
         """Establish NATS connection and set up JetStream streams."""
         try:
             import nats
+
             self._nc = await nats.connect(NATS_URL)
             self._js = self._nc.jetstream()
             await self._ensure_streams()
@@ -131,6 +132,7 @@ class EventBus:
     async def _ensure_streams(self) -> None:
         """Create or update JetStream streams."""
         from nats.js.api import StreamConfig
+
         for name, config in STREAMS.items():
             try:
                 await self._js.add_stream(

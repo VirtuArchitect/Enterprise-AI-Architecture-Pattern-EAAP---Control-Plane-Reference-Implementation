@@ -48,7 +48,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install ruff
-      - run: ruff check shared/ governance/ orchestrator/ execution-gateway/ agents/ audit/
+      - run: ruff check shared/ governance/ orchestrator/ execution-gateway/ agents/ audit/ approval-workflow/ policy-engine/ evidence-engine/ sdk/
 
   validate-openapi:
     name: Validate OpenAPI Contracts
@@ -70,4 +70,24 @@ jobs:
           python-version: "3.12"
       - run: pip install bandit
       - name: Run bandit security scan
-        run: bandit -r shared/ governance/ orchestrator/ execution-gateway/ agents/ audit/ -ll
+        run: bandit -r shared/ governance/ orchestrator/ execution-gateway/ agents/ audit/ approval-workflow/ policy-engine/ evidence-engine/ sdk/ -ll
+
+  ui-build:
+    name: UI Type Check and Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Install UI dependencies
+        run: npm ci
+        working-directory: ui
+      - name: Type check UI
+        run: npm run type-check
+        working-directory: ui
+      - name: Build UI
+        run: npm run build
+        working-directory: ui

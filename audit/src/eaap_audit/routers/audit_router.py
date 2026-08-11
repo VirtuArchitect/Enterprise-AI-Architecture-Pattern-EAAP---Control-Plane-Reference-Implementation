@@ -5,12 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from pydantic import BaseModel
-
 from eaap_shared.enums import AuditEventType
-from eaap_shared.logging import bind_request_context, clear_request_context, get_logger
+from eaap_shared.logging import get_logger
 from eaap_shared.models import AuditEvent
+from fastapi import APIRouter, Header, HTTPException, Query, status
+from pydantic import BaseModel
 
 router = APIRouter()
 logger = get_logger(__name__)

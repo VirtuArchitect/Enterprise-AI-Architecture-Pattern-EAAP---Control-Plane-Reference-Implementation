@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Header, HTTPException, status
-
 from eaap_shared.logging import bind_request_context, clear_request_context, get_logger
 from eaap_shared.models import OrchestrationRequest, OrchestrationResponse
+from fastapi import APIRouter, Header, HTTPException, status
 
 from ..pipelines.orchestration_pipeline import OrchestrationPipeline
 

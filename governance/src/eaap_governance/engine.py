@@ -10,7 +10,6 @@ Architecture: EAAP-ARCH-003 §4 (Orchestration Decision Model)
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
 from typing import List, Optional
 
 from eaap_shared.confidence import (
@@ -304,7 +303,7 @@ class GovernanceEngine:
             rule=GoverningRule.GR_010,
             result=GoverningRuleResult.PASS,
             rationale=(
-                f"Each domain contributes exactly one recommendation. "
+                "Each domain contributes exactly one recommendation. "
                 "Domain isolation maintained per GR-010."
             ),
             blocking=False,

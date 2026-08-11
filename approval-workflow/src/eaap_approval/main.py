@@ -2,12 +2,11 @@
 
 import os
 
+from eaap_shared.logging import configure_logging, get_logger
+from eaap_shared.models import ErrorResponse, ServiceHealth
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-
-from eaap_shared.logging import configure_logging, get_logger
-from eaap_shared.models import ErrorResponse, ServiceHealth
 
 from .routers.approval_router import router as approval_router
 

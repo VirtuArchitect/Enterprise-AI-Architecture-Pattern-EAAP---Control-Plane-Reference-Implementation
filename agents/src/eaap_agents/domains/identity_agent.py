@@ -6,11 +6,11 @@ from typing import Any, Dict, List
 
 from eaap_shared.enums import ApprovalTier, BlastRadius, DomainType, EvidenceClass
 from eaap_shared.models import DomainRecommendation, EvidenceItem, OrchestrationRequest
+
 from ..base_agent import DomainAgent
 
 
 class IdentityAgent(DomainAgent):
-
     @property
     def domain(self) -> DomainType:
         return DomainType.IDENTITY
@@ -21,17 +21,28 @@ class IdentityAgent(DomainAgent):
 
     async def _assess(self, request: OrchestrationRequest) -> Dict[str, Any]:
         intent = request.intent.lower()
-        if any(k in intent for k in ["user", "account", "password", "credential", "mfa", "multi-factor"]):
+        if any(
+            k in intent
+            for k in ["user", "account", "password", "credential", "mfa", "multi-factor"]
+        ):
             op_type = "user_account_operation"
-            requires_write = any(k in intent for k in ["create", "delete", "disable", "reset", "enable"])
+            requires_write = any(
+                k in intent for k in ["create", "delete", "disable", "reset", "enable"]
+            )
             blast = BlastRadius.LOCAL if requires_write else BlastRadius.NONE
         elif any(k in intent for k in ["group", "role", "rbac", "permission", "entitlement"]):
             op_type = "rbac_operation"
-            requires_write = any(k in intent for k in ["add", "remove", "modify", "assign", "revoke"])
+            requires_write = any(
+                k in intent for k in ["add", "remove", "modify", "assign", "revoke"]
+            )
             blast = BlastRadius.DOMAIN if requires_write else BlastRadius.NONE
-        elif any(k in intent for k in ["sso", "saml", "oidc", "oauth", "federation", "keycloak", "idp"]):
+        elif any(
+            k in intent for k in ["sso", "saml", "oidc", "oauth", "federation", "keycloak", "idp"]
+        ):
             op_type = "federation_operation"
-            requires_write = any(k in intent for k in ["configure", "modify", "disable", "rotate", "add"])
+            requires_write = any(
+                k in intent for k in ["configure", "modify", "disable", "rotate", "add"]
+            )
             blast = BlastRadius.CROSS_DOMAIN if requires_write else BlastRadius.NONE
         elif any(k in intent for k in ["ldap", "directory", "schema", "attribute"]):
             op_type = "directory_operation"
@@ -89,19 +100,26 @@ class IdentityAgent(DomainAgent):
         op = assessment["op_type"]
         blast = assessment["blast"]
         tier = (
-            ApprovalTier.TIER_3 if blast == BlastRadius.CROSS_DOMAIN else
-            ApprovalTier.TIER_2 if op == "federation_operation" else
-            ApprovalTier.TIER_1 if requires_write else
-            ApprovalTier.TIER_0
+            ApprovalTier.TIER_3
+            if blast == BlastRadius.CROSS_DOMAIN
+            else ApprovalTier.TIER_2
+            if op == "federation_operation"
+            else ApprovalTier.TIER_1
+            if requires_write
+            else ApprovalTier.TIER_0
         )
-        rollback = [
-            "1. Export current IdP/LDAP configuration",
-            "2. Verify break-glass account is functional",
-            "3. Document current role assignments and group memberships",
-            "4. Rollback: restore IdP configuration export",
-            "5. Verify federation trust restoration",
-            "6. Test break-glass account access post-rollback",
-        ] if requires_write else []
+        rollback = (
+            [
+                "1. Export current IdP/LDAP configuration",
+                "2. Verify break-glass account is functional",
+                "3. Document current role assignments and group memberships",
+                "4. Rollback: restore IdP configuration export",
+                "5. Verify federation trust restoration",
+                "6. Test break-glass account access post-rollback",
+            ]
+            if requires_write
+            else []
+        )
 
         return DomainRecommendation(
             domain=self.domain,

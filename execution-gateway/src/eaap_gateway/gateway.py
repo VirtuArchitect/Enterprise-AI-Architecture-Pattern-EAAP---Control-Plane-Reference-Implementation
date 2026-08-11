@@ -11,10 +11,10 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from eaap_shared.enums import AuditEventType, ExecutionState, GoverningRule
+from eaap_shared.audit import build_audit_event
+from eaap_shared.enums import AuditEventType
 from eaap_shared.logging import get_logger
 from eaap_shared.models import AuditEvent, ExecutionToken, RollbackPlan
-from eaap_shared.audit import build_audit_event
 
 from .token_validator import TokenValidationError, TokenValidator
 
