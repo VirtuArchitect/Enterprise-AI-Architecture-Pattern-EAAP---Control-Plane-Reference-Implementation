@@ -1,6 +1,7 @@
 [tool.pytest.ini_options]
 testpaths = [
     "governance/tests",
+    "orchestrator/tests",
     "execution-gateway/tests",
     "approval-workflow/tests",
 ]

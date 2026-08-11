@@ -111,8 +111,6 @@ paths:
                 $ref: "#/components/schemas/OrchestrationResponse"
         "404":
           description: Correlation ID not found
-        "501":
-          description: Not implemented (Phase 2)
 
   /health:
     get:
@@ -228,6 +226,9 @@ components:
         execution_token:
           $ref: "#/components/schemas/ExecutionToken"
           nullable: true
+        rollback_plan:
+          $ref: "#/components/schemas/RollbackPlan"
+          nullable: true
         summary_for_approver:
           type: string
           nullable: true
@@ -330,6 +331,36 @@ components:
         issued_for_approval_id:
           type: string
           nullable: true
+
+    RollbackPlan:
+      type: object
+      properties:
+        plan_id:
+          type: string
+        correlation_id:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          type: string
+        target_domain:
+          $ref: "#/components/schemas/DomainType"
+        target_resources:
+          type: array
+          items:
+            type: string
+        rollback_steps:
+          type: array
+          items:
+            type: string
+        pre_execution_state_snapshot:
+          type: object
+          additionalProperties: true
+        automated_rollback_available:
+          type: boolean
+        manual_intervention_required:
+          type: boolean
 
     ConflictRecord:
       type: object

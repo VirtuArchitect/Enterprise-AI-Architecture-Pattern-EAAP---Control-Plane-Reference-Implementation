@@ -109,6 +109,19 @@ export interface ExecutionToken {
   issued_for_approval_id?: string;
 }
 
+export interface RollbackPlan {
+  plan_id: string;
+  correlation_id: string;
+  created_at: string;
+  created_by: string;
+  target_domain: DomainType;
+  target_resources: string[];
+  rollback_steps: string[];
+  pre_execution_state_snapshot: Record<string, unknown>;
+  automated_rollback_available: boolean;
+  manual_intervention_required: boolean;
+}
+
 export interface OrchestrationRequest {
   submitted_by: string;
   tenant_id: string;
@@ -134,6 +147,7 @@ export interface OrchestrationResponse {
   aggregate_confidence: number;
   required_approval_tier: ApprovalTier;
   execution_token?: ExecutionToken;
+  rollback_plan?: RollbackPlan;
   summary_for_approver?: string;
   cab_integration_payload?: Record<string, unknown>;
 }
@@ -151,6 +165,8 @@ export interface ApprovalRequest {
   rejection_reason?: string;
   state: ExecutionState;
   change_request_id?: string;
+  orchestration_request?: OrchestrationRequest;
+  orchestration_response?: OrchestrationResponse;
 }
 
 export interface AuditEvent {

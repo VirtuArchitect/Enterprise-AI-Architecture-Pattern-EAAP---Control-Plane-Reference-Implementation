@@ -99,8 +99,16 @@ class OrchestrationPipeline:
         aggregate_confidence = aggregate_domain_confidences(recommendations)
         logger.info("Confidence aggregated", confidence=aggregate_confidence)
 
+        # Step 5: Build rollback plan before governance so GR-009 can evaluate it.
+        rollback_plan = self._build_rollback_plan(request, recommendations)
+
         # Step 5: Governance evaluation
-        governance_decision = await self._evaluate_governance(request, recommendations, conflicts)
+        governance_decision = await self._evaluate_governance(
+            request,
+            recommendations,
+            conflicts,
+            rollback_plan,
+        )
         logger.info(
             "Governance decision",
             verdict=governance_decision.verdict,
@@ -115,14 +123,13 @@ class OrchestrationPipeline:
 
         # Step 7: Build approval request if needed
         approval_request: Optional[ApprovalRequest] = None
-        if governance_decision.required_approval_tier != ApprovalTier.TIER_0:
+        if (
+            governance_decision.verdict != GovernanceVerdict.BLOCK
+            and governance_decision.required_approval_tier != ApprovalTier.TIER_0
+        ):
             approval_request = self._build_approval_request(
                 request, governance_decision, recommendations
             )
-            if self._approval_client:
-                approval_request = await self._approval_client.persist_approval_request(
-                    approval_request, request, response_context=None
-                )
 
         # Step 8: Build execution token if PROCEED and T0
         execution_token: Optional[ExecutionToken] = None
@@ -130,7 +137,9 @@ class OrchestrationPipeline:
             governance_decision.verdict == GovernanceVerdict.PROCEED
             and governance_decision.required_approval_tier == ApprovalTier.TIER_0
         ):
-            execution_token = self._issue_execution_token(request, recommendations)
+            issued = self._issue_execution_token(request, recommendations, rollback_plan)
+            if issued:
+                execution_token, rollback_plan = issued
 
         response = OrchestrationResponse(
             correlation_id=request.correlation_id,
@@ -145,6 +154,7 @@ class OrchestrationPipeline:
             aggregate_confidence=aggregate_confidence,
             required_approval_tier=governance_decision.required_approval_tier,
             execution_token=execution_token,
+            rollback_plan=rollback_plan,
             summary_for_approver=self._build_approver_summary(
                 approval_request, governance_decision, recommendations
             )
@@ -160,6 +170,18 @@ class OrchestrationPipeline:
             decision=orchestration_decision.value,
             confidence=aggregate_confidence,
         )
+        if approval_request and self._approval_client:
+            response.summary_for_approver = None
+            approval_request = await self._approval_client.persist_approval_request(
+                approval_request,
+                request,
+                response_context=response,
+            )
+            response.summary_for_approver = self._build_approver_summary(
+                approval_request,
+                governance_decision,
+                recommendations,
+            )
         return response
 
     # ── Intent Classification ────────────────────────────────────────────
@@ -327,6 +349,7 @@ class OrchestrationPipeline:
         request: OrchestrationRequest,
         recommendations: List[DomainRecommendation],
         conflicts: List[ConflictRecord],
+        rollback_plan: Optional[RollbackPlan] = None,
     ) -> GovernanceDecision:
         """Call governance engine (inline in Phase 1; HTTP client in Phase 2)."""
         if self._governance_client:
@@ -336,7 +359,7 @@ class OrchestrationPipeline:
         from eaap_governance.engine import GovernanceEngine  # type: ignore[import]
 
         engine = GovernanceEngine()
-        return engine.evaluate(request, recommendations, conflicts)
+        return engine.evaluate(request, recommendations, conflicts, rollback_plan=rollback_plan)
 
     # ── Output Synthesis ─────────────────────────────────────────────────
 
@@ -448,13 +471,33 @@ class OrchestrationPipeline:
             recommendation_ids=[r.recommendation_id for r in recommendations],
             governance_decision_id=governance.decision_id,
             change_request_id=request.change_request_id,
+            orchestration_request=request,
+        )
+
+    def _build_rollback_plan(
+        self,
+        request: OrchestrationRequest,
+        recommendations: List[DomainRecommendation],
+    ) -> Optional[RollbackPlan]:
+        if not recommendations:
+            return None
+        primary = recommendations[0]
+        if not primary.rollback_steps:
+            return None
+        return RollbackPlan(
+            correlation_id=request.correlation_id,
+            created_by=request.submitted_by,
+            target_domain=primary.domain,
+            target_resources=primary.preconditions,
+            rollback_steps=primary.rollback_steps,
         )
 
     def _issue_execution_token(
         self,
         request: OrchestrationRequest,
         recommendations: List[DomainRecommendation],
-    ) -> Optional[ExecutionToken]:
+        rollback_plan: Optional[RollbackPlan] = None,
+    ) -> Optional[tuple[ExecutionToken, RollbackPlan]]:
         """Issue a T0 execution token for automated, zero-approval-required paths."""
         if not recommendations:
             return None
@@ -468,16 +511,12 @@ class OrchestrationPipeline:
             )
             return None
 
-        rollback_plan = RollbackPlan(
-            correlation_id=request.correlation_id,
-            created_by=request.submitted_by,
-            target_domain=primary.domain,
-            target_resources=primary.preconditions,
-            rollback_steps=primary.rollback_steps,
-        )
+        rollback_plan = rollback_plan or self._build_rollback_plan(request, recommendations)
+        if rollback_plan is None:
+            return None
 
         now = datetime.now(timezone.utc)
-        return ExecutionToken(
+        token = ExecutionToken(
             correlation_id=request.correlation_id,
             tenant_id=request.tenant_id,
             authorized_actor=request.submitted_by,
@@ -491,6 +530,7 @@ class OrchestrationPipeline:
             blast_radius=primary.blast_radius,
             rollback_plan_id=rollback_plan.plan_id,
         )
+        return token, rollback_plan
 
     def _build_approver_summary(
         self,

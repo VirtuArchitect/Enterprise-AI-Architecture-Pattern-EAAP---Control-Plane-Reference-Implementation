@@ -1,0 +1,66 @@
+openapi: "3.1.0"
+info:
+  title: EAAP Execution Gateway API
+  version: "1.0.0"
+servers:
+  - url: http://localhost:8002
+paths:
+  /v1/gateway/execute:
+    post:
+      summary: Execute an action through the automation gateway
+      description: Loads the server-issued execution token and rollback plan by token_id.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GatewayExecuteRequest"
+      responses:
+        "200":
+          description: Execution result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GatewayExecuteResponse"
+        "403":
+          description: Token validation failed
+        "404":
+          description: Token not found
+components:
+  schemas:
+    GatewayExecuteRequest:
+      type: object
+      required: [token_id, action, requesting_actor, tenant_id]
+      properties:
+        token_id:
+          type: string
+        action:
+          type: string
+        parameters:
+          type: object
+          additionalProperties: true
+        requesting_actor:
+          type: string
+        tenant_id:
+          type: string
+        idempotency_key:
+          type: string
+          nullable: true
+    GatewayExecuteResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        token_id:
+          type: string
+        action:
+          type: string
+        output:
+          type: object
+          additionalProperties: true
+        error:
+          type: string
+          nullable: true
+        executed_at:
+          type: string
+          format: date-time

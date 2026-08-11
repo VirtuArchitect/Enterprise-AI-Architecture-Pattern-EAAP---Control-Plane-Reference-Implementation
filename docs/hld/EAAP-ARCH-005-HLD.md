@@ -137,8 +137,9 @@ AuditEvent chain (GR-008 - every step recorded)
 | eaap-governance | 8001 | GR-001 to GR-011 evaluation |
 | eaap-execution-gateway | 8002 | Sole infrastructure execution interface (GR-007) |
 | eaap-audit | 8003 | Immutable audit trail (GR-008) |
-| eaap-policy-engine | 8004 | Organisational policy evaluation (Phase 2) |
-| eaap-evidence-engine | 8005 | RAG/evidence retrieval (Phase 2) |
+| eaap-approval-workflow | 8004 | T1/T2/T3 approval routing and post-approval token issuance |
+| eaap-policy-engine | 8005 | Organisational policy evaluation (Phase 2) |
+| eaap-evidence-engine | 8006 | RAG/evidence retrieval (Phase 2) |
 | postgres | 5432 | Persistent state store |
 | nats | 4222 | Event bus |
 | qdrant | 6333 | Vector store for RAG |

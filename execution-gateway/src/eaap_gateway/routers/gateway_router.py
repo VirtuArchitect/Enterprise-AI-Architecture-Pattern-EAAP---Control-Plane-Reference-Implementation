@@ -2,30 +2,38 @@
 
 from __future__ import annotations
 
+import os
 from datetime import datetime
 from typing import Any, Dict, Optional
 
+from eaap_shared.db.engine import get_session_dep
+from eaap_shared.db.repositories.execution_attempt_repository import ExecutionAttemptRepository
+from eaap_shared.db.repositories.token_repository import TokenRepository
 from eaap_shared.logging import bind_request_context, clear_request_context, get_logger
-from eaap_shared.models import ExecutionToken, RollbackPlan
-from fastapi import APIRouter, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..gateway import AutomationGateway, ExecutionRequest
+from ..service_clients import AuditServiceClient
 from ..token_validator import TokenValidationError
 
 router = APIRouter()
 logger = get_logger(__name__)
-_gateway = AutomationGateway()
+
+
+def _audit_client() -> Optional[AuditServiceClient]:
+    audit_url = os.getenv("AUDIT_SERVICE_URL")
+    return AuditServiceClient(audit_url) if audit_url else None
 
 
 class GatewayExecuteRequest(BaseModel):
-    token: ExecutionToken
+    token_id: str
     action: str
     parameters: Dict[str, Any] = {}
     requesting_actor: str
     tenant_id: str
     idempotency_key: Optional[str] = None
-    rollback_plan: Optional[RollbackPlan] = None
 
 
 class GatewayExecuteResponse(BaseModel):
@@ -51,8 +59,17 @@ class GatewayExecuteResponse(BaseModel):
 async def execute(
     payload: GatewayExecuteRequest,
     x_correlation_id: Optional[str] = Header(None),
+    session: AsyncSession = Depends(get_session_dep),
 ) -> GatewayExecuteResponse:
-    correlation_id = x_correlation_id or payload.token.correlation_id
+    token_repo = TokenRepository(session)
+    token = await token_repo.get_token(payload.token_id)
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Execution token '{payload.token_id}' not found.",
+        )
+    rollback_plan = await token_repo.get_rollback_plan(token.rollback_plan_id)
+    correlation_id = x_correlation_id or token.correlation_id
 
     bind_request_context(
         correlation_id=correlation_id,
@@ -62,8 +79,13 @@ async def execute(
     )
 
     try:
+        gateway = AutomationGateway(
+            audit_service=_audit_client(),
+            attempt_repository=ExecutionAttemptRepository(session),
+            token_repository=token_repo,
+        )
         request = ExecutionRequest(
-            token=payload.token,
+            token=token,
             action=payload.action,
             parameters=payload.parameters,
             requesting_actor=payload.requesting_actor,
@@ -71,7 +93,7 @@ async def execute(
             idempotency_key=payload.idempotency_key,
         )
 
-        result = await _gateway.execute(request, rollback_plan=payload.rollback_plan)
+        result = await gateway.execute(request, rollback_plan=rollback_plan)
 
         return GatewayExecuteResponse(
             success=result.success,

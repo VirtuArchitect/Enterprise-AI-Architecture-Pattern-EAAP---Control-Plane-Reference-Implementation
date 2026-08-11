@@ -1,0 +1,109 @@
+openapi: "3.1.0"
+info:
+  title: EAAP Audit API
+  version: "1.0.0"
+servers:
+  - url: http://localhost:8003
+paths:
+  /v1/audit/events:
+    post:
+      summary: Append an audit event
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event]
+              properties:
+                event:
+                  $ref: "#/components/schemas/AuditEvent"
+      responses:
+        "201":
+          description: Event appended
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditEvent"
+    get:
+      summary: Query audit events by tenant
+      parameters:
+        - name: tenant_id
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Audit events
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AuditEvent"
+  /v1/audit/events/{correlation_id}/chain:
+    get:
+      summary: Retrieve a correlation audit chain
+      parameters:
+        - name: correlation_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Audit chain
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AuditEvent"
+  /v1/audit/events/{correlation_id}/verify:
+    post:
+      summary: Verify audit chain integrity
+      parameters:
+        - name: correlation_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Chain verification result
+          content:
+            application/json:
+              schema:
+                type: object
+components:
+  schemas:
+    AuditEvent:
+      type: object
+      required: [event_type, correlation_id, actor, tenant_id]
+      properties:
+        event_id:
+          type: string
+        event_type:
+          type: string
+        correlation_id:
+          type: string
+        occurred_at:
+          type: string
+          format: date-time
+        actor:
+          type: string
+        tenant_id:
+          type: string
+        domain:
+          type: string
+          nullable: true
+        payload:
+          type: object
+          additionalProperties: true
+        previous_event_hash:
+          type: string
+          nullable: true
+        event_hash:
+          type: string
+          nullable: true

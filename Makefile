@@ -12,6 +12,7 @@ help:
 	@echo "  make install     Install all service dependencies (dev)"
 	@echo "  make test        Run all unit tests"
 	@echo "  make test-gov    Run governance engine tests only"
+	@echo "  make test-orchestrator Run orchestrator pipeline tests only"
 	@echo "  make test-gw     Run execution gateway tests only"
 	@echo "  make test-approval Run approval workflow tests only"
 	@echo "  make lint        Run ruff linter on all Python code"
@@ -35,10 +36,13 @@ install:
 	$(PIP) install pytest pytest-asyncio ruff structlog
 
 test:
-	$(PYTHON) -m pytest governance/tests/ execution-gateway/tests/ approval-workflow/tests/ -v
+	$(PYTHON) -m pytest governance/tests/ orchestrator/tests/ execution-gateway/tests/ approval-workflow/tests/ -v
 
 test-gov:
 	$(PYTHON) -m pytest governance/tests/ -v
+
+test-orchestrator:
+	$(PYTHON) -m pytest orchestrator/tests/ -v
 
 test-gw:
 	$(PYTHON) -m pytest execution-gateway/tests/ -v
@@ -66,6 +70,7 @@ up:
 	@echo "  Governance:         http://localhost:8001/docs"
 	@echo "  Execution Gateway:  http://localhost:8002/docs"
 	@echo "  Audit:              http://localhost:8003/docs"
+	@echo "  Approval Workflow:  http://localhost:8004/docs"
 	@echo "  Prometheus:         http://localhost:9090"
 	@echo "  Grafana:            http://localhost:3001"
 	@echo "  Vault:              http://localhost:8200"
@@ -74,7 +79,7 @@ down:
 	docker compose down
 
 logs:
-	docker compose logs -f eaap-orchestrator eaap-governance eaap-execution-gateway eaap-audit
+	docker compose logs -f eaap-orchestrator eaap-governance eaap-execution-gateway eaap-audit eaap-approval-workflow
 
 example:
 	$(PYTHON) examples/workflows/nutanix_cluster_expansion.py

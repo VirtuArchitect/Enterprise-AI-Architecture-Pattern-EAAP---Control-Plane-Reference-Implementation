@@ -27,6 +27,10 @@ class ApprovalRepository:
                 VALUES
                     (:approval_id, :correlation_id, :tier, :required_approvers,
                      :state, :expires_at, :approved_by, :change_request_id, :full_request)
+                ON CONFLICT (approval_id) DO UPDATE SET
+                    state = EXCLUDED.state,
+                    approved_by = EXCLUDED.approved_by,
+                    full_request = EXCLUDED.full_request
             """),
             {
                 "approval_id": request.approval_id,
@@ -110,7 +114,11 @@ class ApprovalRepository:
         row = result.fetchone()
         if not row:
             return None
-        return ApprovalRequest.model_validate_json(row[0])
+        return (
+            ApprovalRequest.model_validate(row[0])
+            if isinstance(row[0], dict)
+            else ApprovalRequest.model_validate_json(row[0])
+        )
 
     async def get_pending_by_tenant(
         self, tenant_id: str, tier: Optional[str] = None
@@ -127,4 +135,39 @@ class ApprovalRepository:
             params["tier"] = tier
         query += " ORDER BY a.created_at ASC"
         result = await self._session.execute(text(query), params)
-        return [ApprovalRequest.model_validate_json(row[0]) for row in result.fetchall()]
+        return [
+            ApprovalRequest.model_validate(row[0])
+            if isinstance(row[0], dict)
+            else ApprovalRequest.model_validate_json(row[0])
+            for row in result.fetchall()
+        ]
+
+    async def get_pending(self, tier: Optional[str] = None) -> List[ApprovalRequest]:
+        query = """
+            SELECT full_request FROM approval_requests
+            WHERE state = 'PENDING' AND expires_at > NOW()
+        """
+        params: dict = {}
+        if tier:
+            query += " AND tier = :tier"
+            params["tier"] = tier
+        query += " ORDER BY created_at ASC"
+        result = await self._session.execute(text(query), params)
+        return [
+            ApprovalRequest.model_validate(row[0])
+            if isinstance(row[0], dict)
+            else ApprovalRequest.model_validate_json(row[0])
+            for row in result.fetchall()
+        ]
+
+    async def expire_stale(self) -> int:
+        result = await self._session.execute(
+            text("""
+                UPDATE approval_requests
+                SET state = 'EXPIRED',
+                    full_request = jsonb_set(full_request, '{state}', '"EXPIRED"')
+                WHERE state = 'PENDING' AND expires_at <= NOW()
+            """)
+        )
+        await self._session.commit()
+        return int(result.rowcount or 0)

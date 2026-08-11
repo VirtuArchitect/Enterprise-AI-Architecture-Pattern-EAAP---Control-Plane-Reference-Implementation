@@ -16,6 +16,11 @@ COPY governance/src ./governance/src
 COPY governance/pyproject.toml ./governance/pyproject.toml
 RUN pip install --no-cache-dir -e ./governance
 
+# Install domain agents used by the default registry
+COPY agents/src ./agents/src
+COPY agents/pyproject.toml ./agents/pyproject.toml
+RUN pip install --no-cache-dir -e ./agents
+
 # Install orchestrator
 COPY orchestrator/src ./orchestrator/src
 COPY orchestrator/pyproject.toml ./orchestrator/pyproject.toml

@@ -7,8 +7,10 @@ import axios from 'axios';
 import type {
   ApprovalRequest,
   AuditEvent,
+  ExecutionToken,
   OrchestrationRequest,
   OrchestrationResponse,
+  RollbackPlan,
 } from '../types/eaap';
 
 const ORCHESTRATOR_URL = import.meta.env.VITE_ORCHESTRATOR_URL ?? 'http://localhost:8000';
@@ -105,6 +107,15 @@ export async function submitApprovalDecision(
   const { data } = await approval.post<ApprovalRequest>(
     `/v1/approvals/${approvalId}/decide`,
     { approval_id: approvalId, decided_by: decidedBy, decision, notes },
+  );
+  return data;
+}
+
+export async function issueExecutionToken(
+  approvalId: string,
+): Promise<{ token: ExecutionToken; rollback_plan: RollbackPlan }> {
+  const { data } = await approval.post<{ token: ExecutionToken; rollback_plan: RollbackPlan }>(
+    `/v1/approvals/${approvalId}/issue-execution-token`,
   );
   return data;
 }

@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS execution_tokens (
     allowed_actions TEXT[] NOT NULL,
     approved_by     TEXT[],
     idempotency_key UUID NOT NULL UNIQUE,
+    issued_for_approval_id UUID,
     revocation_reason TEXT,
     revoked_at      TIMESTAMPTZ,
     full_token      JSONB NOT NULL,
@@ -102,6 +103,24 @@ CREATE TABLE IF NOT EXISTS execution_tokens (
 CREATE INDEX idx_tokens_correlation ON execution_tokens(correlation_id);
 CREATE INDEX idx_tokens_state ON execution_tokens(state);
 CREATE INDEX idx_tokens_expires_at ON execution_tokens(expires_at);
+CREATE INDEX idx_tokens_approval ON execution_tokens(issued_for_approval_id);
+
+-- Execution attempts - durable idempotency cache for gateway executions
+CREATE TABLE IF NOT EXISTS execution_attempts (
+    idempotency_key UUID PRIMARY KEY,
+    token_id        UUID NOT NULL REFERENCES execution_tokens(token_id),
+    action          VARCHAR(255) NOT NULL,
+    tenant_id       VARCHAR(255) NOT NULL,
+    actor           VARCHAR(255) NOT NULL,
+    state           VARCHAR(50) NOT NULL,
+    result          JSONB,
+    error           TEXT,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    completed_at    TIMESTAMPTZ
+);
+
+CREATE INDEX idx_execution_attempts_token ON execution_attempts(token_id);
+CREATE INDEX idx_execution_attempts_tenant ON execution_attempts(tenant_id);
 
 -- Rollback plans
 CREATE TABLE IF NOT EXISTS rollback_plans (

@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from eaap_shared.audit import build_audit_event
-from eaap_shared.enums import AuditEventType
+from eaap_shared.enums import AuditEventType, ExecutionState
 from eaap_shared.logging import get_logger
 from eaap_shared.models import AuditEvent, ExecutionToken, RollbackPlan
 
@@ -77,10 +77,14 @@ class AutomationGateway:
         self,
         connector_registry: Optional[Any] = None,
         audit_service: Optional[Any] = None,
+        attempt_repository: Optional[Any] = None,
+        token_repository: Optional[Any] = None,
     ) -> None:
         self._validator = TokenValidator()
         self._connectors = connector_registry
         self._audit = audit_service
+        self._attempts = attempt_repository
+        self._tokens = token_repository
         self._consumed_idempotency_keys: set[str] = set()
 
     async def execute(
@@ -115,6 +119,10 @@ class AutomationGateway:
         await self._write_audit(start_event)
 
         try:
+            duplicate = await self._check_idempotency(request, token, audit_events)
+            if duplicate is not None:
+                return duplicate
+
             # ── Token validation (all checks must pass) ──────────────────
             self._validator.validate(
                 token,
@@ -125,7 +133,28 @@ class AutomationGateway:
             )
 
             # ── Idempotency check ────────────────────────────────────────
-            if request.idempotency_key in self._consumed_idempotency_keys:
+            if self._attempts:
+                duplicate = await self._attempts.begin_attempt(
+                    request.idempotency_key,
+                    token.token_id,
+                    request.action,
+                    request.tenant_id,
+                    request.requesting_actor,
+                )
+                if duplicate is not None:
+                    logger.warning(
+                        "Idempotency key already recorded - returning durable cached result",
+                        idempotency_key=request.idempotency_key,
+                        token_id=token.token_id,
+                    )
+                    return ExecutionResult(
+                        success=True,
+                        token_id=token.token_id,
+                        action=request.action,
+                        output=duplicate,
+                        audit_events=audit_events,
+                    )
+            elif request.idempotency_key in self._consumed_idempotency_keys:
                 logger.warning(
                     "Idempotency key already consumed - returning cached result",
                     idempotency_key=request.idempotency_key,
@@ -141,12 +170,27 @@ class AutomationGateway:
 
             # ── Rollback plan verification (GR-009) ──────────────────────
             self._validate_rollback_plan(token, rollback_plan, request)
+            if self._tokens:
+                await self._tokens.update_state(
+                    token.token_id,
+                    ExecutionState.ACTIVE,
+                    request.requesting_actor,
+                )
 
             # ── Route to connector (Phase 1: stub) ──────────────────────
             output = await self._route_to_connector(request)
 
             # ── Mark idempotency key consumed ────────────────────────────
-            self._consumed_idempotency_keys.add(request.idempotency_key)
+            if self._attempts:
+                await self._attempts.complete_attempt(request.idempotency_key, output)
+            else:
+                self._consumed_idempotency_keys.add(request.idempotency_key)
+            if self._tokens:
+                await self._tokens.update_state(
+                    token.token_id,
+                    ExecutionState.COMPLETED,
+                    request.requesting_actor,
+                )
 
             # ── Post-execution audit ─────────────────────────────────────
             complete_event = build_audit_event(
@@ -196,6 +240,8 @@ class AutomationGateway:
             )
             audit_events.append(fail_event)
             await self._write_audit(fail_event)
+            if self._attempts:
+                await self._attempts.fail_attempt(request.idempotency_key, exc.message)
             raise
 
         except Exception as exc:
@@ -213,6 +259,8 @@ class AutomationGateway:
             )
             audit_events.append(fail_event)
             await self._write_audit(fail_event)
+            if self._attempts:
+                await self._attempts.fail_attempt(request.idempotency_key, str(exc))
             logger.error("Gateway execution failed", exc_info=exc, token_id=token.token_id)
             raise
 
@@ -241,6 +289,42 @@ class AutomationGateway:
             "action": request.action,
             "note": "Phase 1 stub. Real connector registered in Phase 2.",
         }
+
+    async def _check_idempotency(
+        self,
+        request: ExecutionRequest,
+        token: ExecutionToken,
+        audit_events: List[AuditEvent],
+    ) -> Optional[ExecutionResult]:
+        if self._attempts:
+            duplicate = await self._attempts.get_existing_attempt(request.idempotency_key)
+            if duplicate is not None:
+                logger.warning(
+                    "Idempotency key already recorded - returning durable cached result",
+                    idempotency_key=request.idempotency_key,
+                    token_id=token.token_id,
+                )
+                return ExecutionResult(
+                    success=True,
+                    token_id=token.token_id,
+                    action=request.action,
+                    output=duplicate,
+                    audit_events=audit_events,
+                )
+        elif request.idempotency_key in self._consumed_idempotency_keys:
+            logger.warning(
+                "Idempotency key already consumed - returning cached result",
+                idempotency_key=request.idempotency_key,
+                token_id=token.token_id,
+            )
+            return ExecutionResult(
+                success=True,
+                token_id=token.token_id,
+                action=request.action,
+                output={"idempotency": "DUPLICATE_REQUEST_SUPPRESSED"},
+                audit_events=audit_events,
+            )
+        return None
 
     async def _write_audit(self, event: AuditEvent) -> None:
         if self._audit:

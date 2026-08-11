@@ -255,6 +255,10 @@ class OrchestrationResponse(BaseModel):
     aggregate_confidence: float = Field(..., ge=0.0, le=1.0)
     required_approval_tier: ApprovalTier
     execution_token: Optional[ExecutionToken] = None
+    rollback_plan: Optional["RollbackPlan"] = Field(
+        None,
+        description="Rollback plan bound to the issued execution token, when automation is allowed.",
+    )
 
     summary_for_approver: Optional[str] = Field(
         None, description="Human-readable approval summary for Tier 1+ workflows"
@@ -322,6 +326,12 @@ class ApprovalRequest(BaseModel):
 
     state: ExecutionState = Field(ExecutionState.PENDING)
     change_request_id: Optional[str] = None
+    orchestration_request: Optional[OrchestrationRequest] = Field(
+        None, description="Original request bound to this approval."
+    )
+    orchestration_response: Optional[OrchestrationResponse] = Field(
+        None, description="Governed response bound to this approval."
+    )
 
 
 class ApprovalDecision(BaseModel):
