@@ -55,10 +55,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate OpenAPI schema
-        uses: char0n/swagger-editor-validate@v1
+      - uses: actions/setup-python@v5
         with:
-          definition-file: api/contracts/orchestrator-openapi.yaml
+          python-version: "3.12"
+      - name: Validate OpenAPI schema
+        run: |
+          pip install openapi-spec-validator==0.9.0
+          python -m openapi_spec_validator api/contracts/orchestrator-openapi.yaml
 
   security-scan:
     name: Security Scan
