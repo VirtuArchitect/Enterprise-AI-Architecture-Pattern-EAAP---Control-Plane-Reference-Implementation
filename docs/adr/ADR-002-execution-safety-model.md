@@ -24,7 +24,7 @@ The platform must execute infrastructure changes on behalf of authorised users, 
 
 **PLAN**: The orchestrator produces a recommendation with rollback metadata. No infrastructure access occurs.
 
-**APPROVE**: For Tier 1+ requests, human approval is obtained via the approval workflow. A signed approval token is created.
+**APPROVE**: For Tier 1+ requests, human approval is obtained via the approval workflow. An execution token is issued only after the required approval count is reached.
 
 **EXECUTE**: The Automation Gateway is the sole execution interface. It validates:
 - Token state (APPROVED, not expired, not revoked)
@@ -41,13 +41,13 @@ The platform must execute infrastructure changes on behalf of authorised users, 
 Structural enforcement: the AI layer has no credentials, no network access, and no SDK integration with infrastructure systems. All infrastructure access is mediated exclusively by the gateway.
 
 ### GR-009: Rollback Plan Required
-A valid rollback plan reference must exist in the execution token. The gateway refuses to execute without it. This is a structural block, not a policy advisory.
+A valid rollback plan reference must exist in the execution token, and the matching rollback plan must be supplied to the gateway. The gateway refuses to execute when the plan is missing, has the wrong correlation ID or domain, has empty rollback steps, or does not cover the requested resources. This is a structural block, not a policy advisory.
 
 ### Time-Bound Tokens
-Execution tokens expire. An approval granted for a window that has passed cannot be used to execute — preventing stale approvals from authorising unintended changes (EAAP-OPS-001 concern).
+Execution tokens expire. An approval granted for a window that has passed cannot be used to execute — preventing stale approvals from authorising unintended changes (EAAP-OPS-001 concern). Tokens are scoped to tenant, authorized actor, target domain, target resources, and explicit allowed actions.
 
 ### Deny by Default
-The `allowed_actions` list on every token is explicit. Any action not in that list is denied. An empty list denies all actions. This is enforced by the TokenValidator before any connector call.
+The `allowed_actions` list on every token is explicit. Any action not in that list is denied. An empty list denies all actions. Tenant, actor, and target-resource mismatches are also denied. This is enforced by the TokenValidator before any connector call.
 
 ## Consequences
 

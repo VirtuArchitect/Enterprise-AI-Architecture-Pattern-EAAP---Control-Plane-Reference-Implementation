@@ -94,6 +94,8 @@ export interface ConflictRecord {
 export interface ExecutionToken {
   token_id: string;
   correlation_id: string;
+  tenant_id: string;
+  authorized_actor: string;
   issued_at: string;
   expires_at: string;
   state: ExecutionState;
@@ -101,8 +103,10 @@ export interface ExecutionToken {
   required_approvers: number;
   allowed_actions: string[];
   target_domain: DomainType;
+  target_resources: string[];
   blast_radius: BlastRadius;
   rollback_plan_id: string;
+  issued_for_approval_id?: string;
 }
 
 export interface OrchestrationRequest {

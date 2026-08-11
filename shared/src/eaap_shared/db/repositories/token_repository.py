@@ -24,11 +24,11 @@ class TokenRepository:
             text("""
                 INSERT INTO execution_tokens
                     (token_id, correlation_id, issued_at, expires_at, state,
-                     target_domain, blast_radius, rollback_plan_id,
+                     tenant_id, authorized_actor, target_domain, blast_radius, rollback_plan_id,
                      allowed_actions, approved_by, idempotency_key, full_token)
                 VALUES
                     (:token_id, :correlation_id, :issued_at, :expires_at, :state,
-                     :target_domain, :blast_radius, :rollback_plan_id,
+                     :tenant_id, :authorized_actor, :target_domain, :blast_radius, :rollback_plan_id,
                      :allowed_actions, :approved_by, :idempotency_key, :full_token)
             """),
             {
@@ -37,6 +37,8 @@ class TokenRepository:
                 "issued_at": token.issued_at,
                 "expires_at": token.expires_at,
                 "state": token.state.value,
+                "tenant_id": token.tenant_id,
+                "authorized_actor": token.authorized_actor,
                 "target_domain": token.target_domain.value,
                 "blast_radius": token.blast_radius.value,
                 "rollback_plan_id": token.rollback_plan_id,
@@ -108,3 +110,13 @@ class TokenRepository:
             },
         )
         await self._session.commit()
+
+    async def get_rollback_plan(self, plan_id: str) -> Optional[RollbackPlan]:
+        result = await self._session.execute(
+            text("SELECT full_plan FROM rollback_plans WHERE plan_id = :id"),
+            {"id": plan_id},
+        )
+        row = result.fetchone()
+        if not row:
+            return None
+        return RollbackPlan.model_validate_json(row[0])

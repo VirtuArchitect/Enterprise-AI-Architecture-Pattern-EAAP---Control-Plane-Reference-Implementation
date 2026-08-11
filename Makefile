@@ -13,6 +13,7 @@ help:
 	@echo "  make test        Run all unit tests"
 	@echo "  make test-gov    Run governance engine tests only"
 	@echo "  make test-gw     Run execution gateway tests only"
+	@echo "  make test-approval Run approval workflow tests only"
 	@echo "  make lint        Run ruff linter on all Python code"
 	@echo "  make format      Format all Python code with ruff"
 	@echo "  make security    Run bandit security scan"
@@ -30,16 +31,20 @@ install:
 	$(PIP) install -e execution-gateway/
 	$(PIP) install -e agents/
 	$(PIP) install -e audit/
+	$(PIP) install -e approval-workflow/
 	$(PIP) install pytest pytest-asyncio ruff structlog
 
 test:
-	$(PYTHON) -m pytest governance/tests/ execution-gateway/tests/ -v
+	$(PYTHON) -m pytest governance/tests/ execution-gateway/tests/ approval-workflow/tests/ -v
 
 test-gov:
 	$(PYTHON) -m pytest governance/tests/ -v
 
 test-gw:
 	$(PYTHON) -m pytest execution-gateway/tests/ -v
+
+test-approval:
+	$(PYTHON) -m pytest approval-workflow/tests/ -v
 
 lint:
 	ruff check $(PY_PATHS)

@@ -39,6 +39,8 @@ class TokenValidator:
         token: ExecutionToken,
         requesting_actor: str,
         requested_action: str,
+        tenant_id: str,
+        target_resources: Optional[List[str]] = None,
     ) -> None:
         """Validate a token for a specific actor and action.
 
@@ -48,6 +50,25 @@ class TokenValidator:
         errors: List[Tuple[str, str, Optional[GoverningRule]]] = []
 
         now = datetime.now(timezone.utc)
+
+        # Tenant and actor scope checks
+        if token.tenant_id != tenant_id:
+            errors.append(
+                (
+                    "TENANT_SCOPE_MISMATCH",
+                    f"Token tenant '{token.tenant_id}' does not match request tenant '{tenant_id}'.",
+                    GoverningRule.GR_007,
+                )
+            )
+
+        if token.authorized_actor != requesting_actor:
+            errors.append(
+                (
+                    "ACTOR_SCOPE_MISMATCH",
+                    f"Token is authorized for '{token.authorized_actor}', not '{requesting_actor}'.",
+                    GoverningRule.GR_007,
+                )
+            )
 
         # ── State checks ──────────────────────────────────────────────────
         if token.state == ExecutionState.EXPIRED:
@@ -117,6 +138,33 @@ class TokenValidator:
                     GoverningRule.GR_007,
                 )
             )
+
+        # Target resource check (deny resources outside token scope)
+        requested_resources = target_resources or []
+        if requested_resources:
+            if not token.target_resources:
+                errors.append(
+                    (
+                        "EMPTY_RESOURCE_SCOPE",
+                        "Token has no target_resources; scoped execution against resources is denied.",
+                        GoverningRule.GR_007,
+                    )
+                )
+            else:
+                out_of_scope = [
+                    resource
+                    for resource in requested_resources
+                    if resource not in token.target_resources
+                ]
+                if out_of_scope:
+                    errors.append(
+                        (
+                            "RESOURCE_NOT_ALLOWED",
+                            f"Requested resource(s) {out_of_scope} are outside token scope: "
+                            f"{token.target_resources}.",
+                            GoverningRule.GR_007,
+                        )
+                    )
 
         # ── Rollback plan check (GR-009) ──────────────────────────────────
         if not token.rollback_plan_id:

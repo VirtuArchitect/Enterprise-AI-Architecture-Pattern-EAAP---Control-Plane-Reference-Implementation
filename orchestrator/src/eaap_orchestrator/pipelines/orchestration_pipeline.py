@@ -119,6 +119,10 @@ class OrchestrationPipeline:
             approval_request = self._build_approval_request(
                 request, governance_decision, recommendations
             )
+            if self._approval_client:
+                approval_request = await self._approval_client.persist_approval_request(
+                    approval_request, request, response_context=None
+                )
 
         # Step 8: Build execution token if PROCEED and T0
         execution_token: Optional[ExecutionToken] = None
@@ -475,12 +479,15 @@ class OrchestrationPipeline:
         now = datetime.now(timezone.utc)
         return ExecutionToken(
             correlation_id=request.correlation_id,
+            tenant_id=request.tenant_id,
+            authorized_actor=request.submitted_by,
             expires_at=now + timedelta(hours=1),
             state=ExecutionState.APPROVED,
             approved_by=["governance-engine/tier0-auto"],
             required_approvers=0,
             allowed_actions=["read", "validate", "report"],  # T0: read-only by default
             target_domain=primary.domain,
+            target_resources=primary.preconditions,
             blast_radius=primary.blast_radius,
             rollback_plan_id=rollback_plan.plan_id,
         )

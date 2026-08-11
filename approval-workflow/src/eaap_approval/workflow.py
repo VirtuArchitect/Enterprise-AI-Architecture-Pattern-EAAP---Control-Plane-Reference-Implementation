@@ -19,8 +19,10 @@ from eaap_shared.logging import get_logger
 from eaap_shared.models import (
     ApprovalDecision,
     ApprovalRequest,
+    ExecutionToken,
     OrchestrationRequest,
     OrchestrationResponse,
+    RollbackPlan,
 )
 
 logger = get_logger(__name__)
@@ -46,6 +48,34 @@ TIER_REQUIRED_APPROVERS = {
 
 class ApprovalWorkflowEngine:
     """Routes orchestration responses to the appropriate approval tier."""
+
+    def __init__(self, repository: Optional[object] = None, token_repository: Optional[object] = None) -> None:
+        self._repository = repository
+        self._token_repository = token_repository
+
+    async def persist_approval_request(
+        self,
+        approval: ApprovalRequest,
+        request: OrchestrationRequest,
+        response_context: Optional[OrchestrationResponse] = None,
+    ) -> ApprovalRequest:
+        """Persist an already-built approval request.
+
+        The orchestrator uses this hook when it builds the approval request as part
+        of the governed response. In local/dev mode the in-memory store remains the
+        fallback, while production wiring can inject ApprovalRepository.
+        """
+        _pending_approvals[approval.approval_id] = approval
+        if self._repository:
+            await self._repository.save_request(approval)
+        logger.info(
+            "Approval request persisted",
+            approval_id=approval.approval_id,
+            tier=approval.tier.value,
+            correlation_id=request.correlation_id,
+            persisted=bool(self._repository),
+        )
+        return approval
 
     def create_approval_request(
         self,
@@ -90,6 +120,69 @@ class ApprovalWorkflowEngine:
         )
         return approval
 
+    async def create_approval_request_async(
+        self,
+        response: OrchestrationResponse,
+        request: OrchestrationRequest,
+    ) -> Optional[ApprovalRequest]:
+        approval = self.create_approval_request(response, request)
+        if approval and self._repository:
+            await self._repository.save_request(approval)
+        return approval
+
+    async def issue_execution_token_after_approval(
+        self,
+        approval: ApprovalRequest,
+        response: OrchestrationResponse,
+        request: OrchestrationRequest,
+    ) -> tuple[ExecutionToken, RollbackPlan]:
+        """Issue an execution token only after the required approval is complete."""
+        if not self.is_fully_approved(approval):
+            raise ValueError(
+                f"Approval request '{approval.approval_id}' is not fully approved."
+            )
+        if not response.domain_recommendations:
+            raise ValueError("Cannot issue execution token without domain recommendations.")
+
+        primary = response.domain_recommendations[0]
+        if not primary.rollback_steps:
+            raise ValueError("Cannot issue execution token without rollback steps.")
+
+        rollback_plan = RollbackPlan(
+            correlation_id=request.correlation_id,
+            created_by=request.submitted_by,
+            target_domain=primary.domain,
+            target_resources=primary.preconditions,
+            rollback_steps=primary.rollback_steps,
+        )
+        token = ExecutionToken(
+            correlation_id=request.correlation_id,
+            tenant_id=request.tenant_id,
+            authorized_actor=request.submitted_by,
+            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+            state=ExecutionState.APPROVED,
+            approved_by=approval.approved_by,
+            required_approvers=approval.required_approvers,
+            allowed_actions=list(request.context.get("allowed_actions", ["read", "validate", "report"])),
+            target_domain=primary.domain,
+            target_resources=primary.preconditions,
+            blast_radius=primary.blast_radius,
+            rollback_plan_id=rollback_plan.plan_id,
+            issued_for_approval_id=approval.approval_id,
+        )
+
+        if self._token_repository:
+            await self._token_repository.save_rollback_plan(rollback_plan)
+            await self._token_repository.save_token(token)
+        logger.info(
+            "Execution token issued after approval",
+            approval_id=approval.approval_id,
+            token_id=token.token_id,
+            correlation_id=request.correlation_id,
+            persisted=bool(self._token_repository),
+        )
+        return token, rollback_plan
+
     def process_decision(
         self,
         approval_id: str,
@@ -110,6 +203,10 @@ class ApprovalWorkflowEngine:
             )
 
         if decision.decision == ExecutionState.APPROVED:
+            if decision.decided_by in approval.approved_by:
+                raise ValueError(
+                    f"Approver '{decision.decided_by}' has already approved request '{approval_id}'"
+                )
             updated_approvers = approval.approved_by + [decision.decided_by]
             new_state = (
                 ExecutionState.APPROVED

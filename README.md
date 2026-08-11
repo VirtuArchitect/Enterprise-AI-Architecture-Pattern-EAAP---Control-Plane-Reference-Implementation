@@ -21,7 +21,7 @@ The EAAP Control Plane demonstrates a governed Plan-Approve-Execute-Audit model:
 - orchestration pipeline for structured enterprise intents
 - domain-agent framework and reference domain agents
 - execution gateway with token validation and action allowlists
-- approval workflow scaffolding
+- approval workflow with approved-token issuance scaffolding
 - audit service and tamper-evident audit utilities
 - RBAC model, threat model, ADRs, runbooks, and HLD documentation
 - Docker, Kubernetes, observability, and UI scaffolding for reference deployment
@@ -60,7 +60,7 @@ PLAN -> APPROVE -> EXECUTE -> AUDIT
 
 PLAN:    Orchestrator produces recommendation and rollback metadata.
 APPROVE: Human approval is applied by approval tier.
-EXECUTE: Execution Gateway validates token, allowlist, and rollback controls.
+EXECUTE: Execution Gateway validates token scope, allowlist, and rollback controls.
 AUDIT:   Audit service records tamper-evident operational events.
 ```
 
@@ -73,7 +73,7 @@ that path may become operational action.
 The current repository includes working evidence for:
 
 - governance evaluator covering GR-001 to GR-011
-- execution token validator enforcing allowlists, approval state, expiry, and rollback reference checks
+- execution token validator enforcing actor/tenant/resource scope, allowlists, approval state, expiry, and rollback reference checks
 - orchestration pipeline with Phase 1 keyword/domain routing and governance evaluation
 - domain-agent framework with multiple reference domain agents
 - Nutanix cluster expansion example workflow
@@ -87,8 +87,8 @@ The current repository includes working evidence for:
 Current unit test evidence:
 
 ```bash
-python -m pytest governance/tests/ execution-gateway/tests/ -q
-# 28 passed
+python -m pytest governance/tests/ execution-gateway/tests/ approval-workflow/tests/ -q
+# 36 passed
 ```
 
 ## Quick Start
