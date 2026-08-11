@@ -114,11 +114,12 @@ Expected output:
 governance/tests/test_governance_engine.py::TestGR001::test_passes_with_valid_request PASSED
 ...
 execution-gateway/tests/test_token_validator.py::TestTokenValidator::test_completed_token_idempotency_blocked PASSED
+approval-workflow/tests/test_approval_execution_token.py::test_approved_request_issues_scoped_execution_token PASSED
 
-28 passed in 0.4s
+36 passed in 0.7s
 ```
 
-All 28 tests must pass before proceeding.
+All 36 tests must pass before proceeding.
 
 ### Step 3 — Run the example orchestration workflow
 

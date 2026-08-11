@@ -85,6 +85,8 @@ CREATE TABLE IF NOT EXISTS execution_tokens (
     issued_at       TIMESTAMPTZ NOT NULL,
     expires_at      TIMESTAMPTZ NOT NULL,
     state           VARCHAR(50) NOT NULL DEFAULT 'PENDING',
+    tenant_id       VARCHAR(255) NOT NULL,
+    authorized_actor VARCHAR(255) NOT NULL,
     target_domain   VARCHAR(100) NOT NULL,
     blast_radius    VARCHAR(50) NOT NULL,
     rollback_plan_id UUID NOT NULL,

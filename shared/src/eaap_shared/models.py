@@ -175,6 +175,8 @@ class ExecutionToken(BaseModel):
 
     token_id: str = Field(default_factory=_new_id)
     correlation_id: str
+    tenant_id: str = Field(..., description="Tenant scope this token is valid for")
+    authorized_actor: str = Field(..., description="Only this actor may consume the token")
     issued_at: datetime = Field(default_factory=_utcnow)
     expires_at: datetime = Field(..., description="Token validity window - hard expiry")
     state: ExecutionState = Field(ExecutionState.PENDING)
@@ -191,6 +193,9 @@ class ExecutionToken(BaseModel):
 
     blast_radius: BlastRadius
     rollback_plan_id: str = Field(..., description="Required rollback plan reference (GR-009)")
+    issued_for_approval_id: Optional[str] = Field(
+        None, description="Approval request that authorized token issuance, if applicable"
+    )
 
     idempotency_key: str = Field(
         default_factory=_new_id, description="Prevents duplicate execution"

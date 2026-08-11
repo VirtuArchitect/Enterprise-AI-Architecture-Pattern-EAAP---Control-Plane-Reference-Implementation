@@ -286,12 +286,27 @@ components:
 
     ExecutionToken:
       type: object
+      required:
+        - correlation_id
+        - tenant_id
+        - authorized_actor
+        - expires_at
+        - allowed_actions
+        - target_domain
+        - blast_radius
+        - rollback_plan_id
       properties:
         token_id:
           type: string
           format: uuid
         correlation_id:
           type: string
+        tenant_id:
+          type: string
+          description: Tenant scope this token is valid for
+        authorized_actor:
+          type: string
+          description: Only this actor may consume the token
         state:
           type: string
           enum: [PENDING, APPROVED, ACTIVE, COMPLETED, REJECTED, EXPIRED, REVOKED, ROLLED_BACK]
@@ -304,10 +319,17 @@ components:
             type: string
         target_domain:
           $ref: "#/components/schemas/DomainType"
+        target_resources:
+          type: array
+          items:
+            type: string
         blast_radius:
           $ref: "#/components/schemas/BlastRadius"
         rollback_plan_id:
           type: string
+        issued_for_approval_id:
+          type: string
+          nullable: true
 
     ConflictRecord:
       type: object

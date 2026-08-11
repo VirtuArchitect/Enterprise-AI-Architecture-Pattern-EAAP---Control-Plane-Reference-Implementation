@@ -2,6 +2,7 @@
 testpaths = [
     "governance/tests",
     "execution-gateway/tests",
+    "approval-workflow/tests",
 ]
 asyncio_mode = "strict"
 

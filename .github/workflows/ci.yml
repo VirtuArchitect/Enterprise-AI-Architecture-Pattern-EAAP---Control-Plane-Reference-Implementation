@@ -39,6 +39,22 @@ jobs:
       - name: Run gateway tests
         run: pytest execution-gateway/tests/ -v --tb=short
 
+  test-approval-workflow:
+    name: Approval Workflow Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          pip install -e shared/
+          pip install -e approval-workflow/
+          pip install pytest pytest-asyncio structlog
+      - name: Run approval workflow tests
+        run: pytest approval-workflow/tests/ -v --tb=short
+
   lint:
     name: Lint
     runs-on: ubuntu-latest

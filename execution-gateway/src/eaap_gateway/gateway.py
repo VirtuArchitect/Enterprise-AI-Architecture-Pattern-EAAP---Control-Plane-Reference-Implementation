@@ -116,7 +116,13 @@ class AutomationGateway:
 
         try:
             # ── Token validation (all checks must pass) ──────────────────
-            self._validator.validate(token, request.requesting_actor, request.action)
+            self._validator.validate(
+                token,
+                request.requesting_actor,
+                request.action,
+                request.tenant_id,
+                self._requested_resources(request),
+            )
 
             # ── Idempotency check ────────────────────────────────────────
             if request.idempotency_key in self._consumed_idempotency_keys:
@@ -134,12 +140,7 @@ class AutomationGateway:
                 )
 
             # ── Rollback plan verification (GR-009) ──────────────────────
-            if rollback_plan is None and token.rollback_plan_id:
-                logger.warning(
-                    "Rollback plan referenced in token but not provided to gateway",
-                    plan_id=token.rollback_plan_id,
-                    token_id=token.token_id,
-                )
+            self._validate_rollback_plan(token, rollback_plan, request)
 
             # ── Route to connector (Phase 1: stub) ──────────────────────
             output = await self._route_to_connector(request)
@@ -249,4 +250,68 @@ class AutomationGateway:
                 "Audit event",
                 event_type=event.event_type.value,
                 event_id=event.event_id,
+            )
+
+    def _requested_resources(self, request: ExecutionRequest) -> List[str]:
+        resources = request.parameters.get("target_resources")
+        if resources is None:
+            resource = request.parameters.get("target_resource")
+            return [str(resource)] if resource else []
+        if isinstance(resources, list):
+            return [str(resource) for resource in resources]
+        return [str(resources)]
+
+    def _validate_rollback_plan(
+        self,
+        token: ExecutionToken,
+        rollback_plan: Optional[RollbackPlan],
+        request: ExecutionRequest,
+    ) -> None:
+        if rollback_plan is None:
+            raise TokenValidationError(
+                "ROLLBACK_PLAN_REQUIRED",
+                "Token references a rollback plan, but no rollback_plan was supplied to the gateway.",
+                None,
+            )
+
+        if rollback_plan.plan_id != token.rollback_plan_id:
+            raise TokenValidationError(
+                "ROLLBACK_PLAN_MISMATCH",
+                "Supplied rollback plan does not match token.rollback_plan_id.",
+                None,
+            )
+        if rollback_plan.correlation_id != token.correlation_id:
+            raise TokenValidationError(
+                "ROLLBACK_CORRELATION_MISMATCH",
+                "Rollback plan correlation_id does not match execution token.",
+                None,
+            )
+        if rollback_plan.target_domain != token.target_domain:
+            raise TokenValidationError(
+                "ROLLBACK_DOMAIN_MISMATCH",
+                "Rollback plan target_domain does not match execution token.",
+                None,
+            )
+        if not rollback_plan.rollback_steps:
+            raise TokenValidationError(
+                "ROLLBACK_STEPS_EMPTY",
+                "Rollback plan has no rollback_steps. Execution blocked per GR-009.",
+                None,
+            )
+
+        requested_resources = self._requested_resources(request)
+        resources_to_check = requested_resources or rollback_plan.target_resources
+        token_resources = set(token.target_resources)
+        plan_resources = set(rollback_plan.target_resources)
+        if token_resources and not set(resources_to_check).issubset(token_resources):
+            raise TokenValidationError(
+                "ROLLBACK_RESOURCE_TOKEN_SCOPE_MISMATCH",
+                "Rollback resources are outside the execution token resource scope.",
+                None,
+            )
+        if plan_resources and requested_resources and not set(requested_resources).issubset(plan_resources):
+            raise TokenValidationError(
+                "ROLLBACK_RESOURCE_PLAN_SCOPE_MISMATCH",
+                "Requested resources are outside the supplied rollback plan scope.",
+                None,
             )

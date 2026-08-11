@@ -51,31 +51,51 @@ class ApprovalRepository:
             raise ValueError(f"Approval request '{approval_id}' not found")
 
         if decision.decision == ExecutionState.APPROVED:
+            if decision.decided_by in existing.approved_by:
+                raise ValueError(
+                    f"Approver '{decision.decided_by}' has already approved request '{approval_id}'"
+                )
             updated_approvers = existing.approved_by + [decision.decided_by]
             new_state = (
                 ExecutionState.APPROVED
                 if len(updated_approvers) >= existing.required_approvers
                 else ExecutionState.PENDING
             )
+            updated_request = existing.model_copy(
+                update={"approved_by": updated_approvers, "state": new_state}
+            )
             await self._session.execute(
                 text("""
                     UPDATE approval_requests
-                    SET approved_by = :approvers, state = :state
+                    SET approved_by = :approvers, state = :state, full_request = :full_request
                     WHERE approval_id = :id
                 """),
-                {"approvers": updated_approvers, "state": new_state.value, "id": approval_id},
+                {
+                    "approvers": updated_approvers,
+                    "state": new_state.value,
+                    "full_request": updated_request.model_dump_json(),
+                    "id": approval_id,
+                },
             )
         else:
+            updated_request = existing.model_copy(
+                update={
+                    "state": ExecutionState.REJECTED,
+                    "rejected_by": decision.decided_by,
+                    "rejection_reason": decision.notes,
+                }
+            )
             await self._session.execute(
                 text("""
                     UPDATE approval_requests
                     SET state = 'REJECTED', rejected_by = :rejected_by,
-                        rejection_reason = :reason
+                        rejection_reason = :reason, full_request = :full_request
                     WHERE approval_id = :id
                 """),
                 {
                     "rejected_by": decision.decided_by,
                     "reason": decision.notes,
+                    "full_request": updated_request.model_dump_json(),
                     "id": approval_id,
                 },
             )
