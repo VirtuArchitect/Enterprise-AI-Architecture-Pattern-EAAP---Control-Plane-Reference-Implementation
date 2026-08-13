@@ -1,6 +1,6 @@
 # EAAP Control Plane - Development Makefile
 
-.PHONY: help install install-full test test-gov test-gw test-approval test-orchestrator lint format clean up down logs smoke-control-plane example
+.PHONY: help install install-full test test-gov test-gw test-approval test-orchestrator lint format clean up down logs smoke-control-plane validate-migrations migrate-postgres example
 
 PYTHON ?= python
 PIP ?= $(PYTHON) -m pip
@@ -21,6 +21,8 @@ help:
 	@echo "  make down        Stop local docker-compose stack"
 	@echo "  make logs        Tail logs from all EAAP services"
 	@echo "  make smoke-control-plane Run Docker control-plane spine smoke test"
+	@echo "  make validate-migrations Validate PostgreSQL migration files"
+	@echo "  make migrate-postgres Apply PostgreSQL migrations using DATABASE_URL"
 	@echo "  make example     Run the Nutanix cluster expansion workflow example"
 	@echo "  make clean       Remove build artifacts"
 
@@ -79,6 +81,12 @@ logs:
 
 smoke-control-plane:
 	$(PYTHON) scripts/smoke_control_plane.py
+
+validate-migrations:
+	$(PYTHON) scripts/validate_postgres_migrations.py
+
+migrate-postgres:
+	$(PYTHON) scripts/apply_postgres_migrations.py
 
 example:
 	$(PYTHON) examples/workflows/nutanix_cluster_expansion.py

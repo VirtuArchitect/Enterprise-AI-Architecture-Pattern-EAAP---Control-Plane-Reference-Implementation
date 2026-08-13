@@ -9,7 +9,7 @@ EAAP-ARCH-001/002/003/003A/004/005/006, EAAP-CORE-001
 
 ## What This Is
 
-The EAAP Control Plane is a production-grade governance and orchestration platform implementing the EAAP framework for deterministic enterprise AI. It is **not a chatbot**. It is:
+The EAAP Control Plane is a production-oriented reference implementation of a governance and orchestration platform for deterministic enterprise AI. It is **not a chatbot**. It is:
 
 - A governance enforcement system (GR-001 to GR-011)
 - A deterministic orchestration engine (EAAP-ARCH-003)
@@ -91,6 +91,13 @@ The Docker smoke check validates service health, a read-only T0 orchestration,
 server-side execution token persistence, gateway execution by `token_id`, audit
 chain integrity, and fail-closed token issuance for approval-required requests.
 
+PostgreSQL schema evolution is tracked through SQL migrations in
+`deployments/docker/postgres/migrations/`. Validate migration ordering with:
+
+```bash
+python scripts/validate_postgres_migrations.py
+```
+
 ---
 
 ## Governing Rules
@@ -168,7 +175,7 @@ eaap-control-plane/
 
 | Phase | Status | Key Deliverables |
 |-------|--------|-----------------|
-| 1 | **Complete** | Shared models, Governance Engine (GR-001–011), Orchestration Pipeline (EAAP-ARCH-003), Execution Gateway, HTTP Domain Agent Registry, persisted history/search, Docker stack, ADRs, Tests (80 pass) |
+| 1 | **Complete** | Shared models, Governance Engine (GR-001–011), Orchestration Pipeline (EAAP-ARCH-003), Execution Gateway, HTTP Domain Agent Registry, persisted history/search, Docker stack, ADRs, Tests (83 pass) |
 | 2 | **Implemented** | 12 domain agents, Policy Engine wiring, Evidence Engine/Qdrant wiring, PostgreSQL request/response/approval persistence, NATS delegation/response events, audit chain persistence, ServiceNow/Jira write-back hooks, vendor telemetry adapter boundaries |
 | 3 | **Complete** | Enterprise React UI with overview, request intake, history search, approval queue, audit explorer, readiness, and settings views; runtime configuration diagnostics; Prometheus/Grafana metrics coverage; complete Kubernetes base scaffold; Vault configuration boundary; NetworkPolicy/mTLS-ready deployment posture |
 | 4 | **Implemented** | Production RBAC enforcement layer, tenant-scoped access checks, approval-tier authorization, HS256 JWT/trusted-header identity, Vault secret reference resolver, production enforcing overlay, mTLS ingress scaffold, Pod Security labels |

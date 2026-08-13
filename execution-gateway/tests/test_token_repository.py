@@ -6,6 +6,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "shared" / "src"))
 
 from eaap_shared.db.repositories.token_repository import TokenRepository  # noqa: E402
@@ -23,6 +25,20 @@ class PersistedTokenRow:
         }
 
 
+class RecordingSession:
+    def __init__(self) -> None:
+        self.statements: list[object] = []
+        self.params: list[dict[str, object]] = []
+        self.commits = 0
+
+    async def execute(self, statement: object, params: dict[str, object]) -> None:
+        self.statements.append(statement)
+        self.params.append(params)
+
+    async def commit(self) -> None:
+        self.commits += 1
+
+
 def make_token() -> ExecutionToken:
     return ExecutionToken(
         correlation_id="corr-jsonb-token",
@@ -37,6 +53,59 @@ def make_token() -> ExecutionToken:
         blast_radius=BlastRadius.LOCAL,
         rollback_plan_id="rollback-plan-001",
     )
+
+
+@pytest.mark.asyncio
+async def test_save_token_persists_required_postgres_columns() -> None:
+    token = make_token().model_copy(
+        update={
+            "issued_for_approval_id": "approval-001",
+            "revocation_reason": "pre-seeded-test",
+            "revoked_at": datetime.now(timezone.utc),
+        }
+    )
+    session = RecordingSession()
+    repository = TokenRepository(session=session)
+
+    await repository.save_token(token)
+
+    assert session.commits == 1
+    statement = str(session.statements[0])
+    params = session.params[0]
+    assert "tenant_id" in statement
+    assert "authorized_actor" in statement
+    assert "issued_for_approval_id" in statement
+    assert params["tenant_id"] == "tenant-default"
+    assert params["authorized_actor"] == "operator@enterprise.com"
+    assert params["issued_for_approval_id"] == "approval-001"
+    assert params["revocation_reason"] == "pre-seeded-test"
+    assert params["revoked_at"] == token.revoked_at
+
+
+@pytest.mark.asyncio
+async def test_save_token_rejects_missing_tenant_scope() -> None:
+    token = make_token().model_copy(update={"tenant_id": None})
+    session = RecordingSession()
+    repository = TokenRepository(session=session)
+
+    with pytest.raises(ValueError, match="tenant_id"):
+        await repository.save_token(token)
+
+    assert session.statements == []
+    assert session.commits == 0
+
+
+@pytest.mark.asyncio
+async def test_save_token_rejects_missing_authorized_actor() -> None:
+    token = make_token().model_copy(update={"authorized_actor": None})
+    session = RecordingSession()
+    repository = TokenRepository(session=session)
+
+    with pytest.raises(ValueError, match="authorized_actor"):
+        await repository.save_token(token)
+
+    assert session.statements == []
+    assert session.commits == 0
 
 
 def test_token_repository_accepts_jsonb_dict_payload() -> None:

@@ -11,6 +11,7 @@ REQUIRED_FILES = [
     "deployments/kubernetes/base/configmap.yaml",
     "deployments/kubernetes/base/secret.example.yaml",
     "deployments/kubernetes/overlays/prod/kustomization.yaml",
+    "deployments/docker/postgres/migrations/001_baseline_schema_version.sql",
     "config/connectors/enterprise-connectors.json",
     "config/policy-packs/balanced.json",
     "config/policy-packs/strict.json",
@@ -64,6 +65,12 @@ def validate_text_artifacts(root: Path) -> list[str]:
     for expected in ["EAAP_ENV", "production", "EAAP_RBAC_MODE", "enforcing"]:
         if expected not in prod_overlay:
             errors.append(f"production overlay must contain {expected}")
+    migration = (
+        root / "deployments/docker/postgres/migrations/001_baseline_schema_version.sql"
+    ).read_text(encoding="utf-8")
+    for expected in ["schema_migrations", "001", "baseline schema"]:
+        if expected not in migration:
+            errors.append(f"baseline PostgreSQL migration must contain {expected}")
     return errors
 
 

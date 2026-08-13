@@ -21,16 +21,23 @@ class TokenRepository:
         self._session = session
 
     async def save_token(self, token: ExecutionToken) -> None:
+        if not token.tenant_id:
+            raise ValueError("Execution token tenant_id is required for persistence")
+        if not token.authorized_actor:
+            raise ValueError("Execution token authorized_actor is required for persistence")
+
         await self._session.execute(
             text("""
                 INSERT INTO execution_tokens
                     (token_id, correlation_id, issued_at, expires_at, state,
-                     target_domain, blast_radius, rollback_plan_id,
-                     allowed_actions, approved_by, idempotency_key, full_token)
+                     tenant_id, authorized_actor, target_domain, blast_radius,
+                     rollback_plan_id, allowed_actions, approved_by, idempotency_key,
+                     issued_for_approval_id, revocation_reason, revoked_at, full_token)
                 VALUES
                     (:token_id, :correlation_id, :issued_at, :expires_at, :state,
-                     :target_domain, :blast_radius, :rollback_plan_id,
-                     :allowed_actions, :approved_by, :idempotency_key, :full_token)
+                     :tenant_id, :authorized_actor, :target_domain, :blast_radius,
+                     :rollback_plan_id, :allowed_actions, :approved_by, :idempotency_key,
+                     :issued_for_approval_id, :revocation_reason, :revoked_at, :full_token)
                 ON CONFLICT (token_id) DO NOTHING
             """),
             {
@@ -39,12 +46,17 @@ class TokenRepository:
                 "issued_at": token.issued_at,
                 "expires_at": token.expires_at,
                 "state": token.state.value,
+                "tenant_id": token.tenant_id,
+                "authorized_actor": token.authorized_actor,
                 "target_domain": token.target_domain.value,
                 "blast_radius": token.blast_radius.value,
                 "rollback_plan_id": token.rollback_plan_id,
                 "allowed_actions": token.allowed_actions,
                 "approved_by": token.approved_by,
                 "idempotency_key": str(token.idempotency_key),
+                "issued_for_approval_id": token.issued_for_approval_id,
+                "revocation_reason": token.revocation_reason,
+                "revoked_at": token.revoked_at,
                 "full_token": token.model_dump_json(),
             },
         )
