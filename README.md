@@ -28,7 +28,7 @@ The EAAP Control Plane is a production-grade governance and orchestration platfo
 Layer 1: Orchestration       → eaap-orchestrator (port 8000)
 Layer 2: Governance          → eaap-governance (port 8001)
 Layer 3: Domain Intelligence → domain agents (eaap-agents)
-Layer 4: Knowledge/Evidence  → eaap-evidence-engine (Phase 2)
+Layer 4: Knowledge/Evidence  → eaap-evidence-engine (port 8006)
 Layer 5: Execution           → eaap-execution-gateway (port 8002)
 Layer 6: Audit/Traceability  → eaap-audit (port 8003)
 ```
@@ -60,10 +60,32 @@ Services available at:
 - Governance API:   http://localhost:8001/docs
 - Gateway API:      http://localhost:8002/docs
 - Audit API:        http://localhost:8003/docs
+- Approval API:     http://localhost:8004/docs
+- Policy API:       http://localhost:8005/docs
+- Evidence API:     http://localhost:8006/docs
+- Domain Agents:    http://localhost:8010
+- Vault:            http://localhost:8200
+- NATS monitoring:  http://localhost:8222
 - Prometheus:       http://localhost:9090
 - Grafana:          http://localhost:3001
+- OTEL collector:   http://localhost:4318
 
 On Windows without `make`, use the direct `python -m pip`, `python -m pytest`, and `docker compose` commands in [docs/INSTALL.md](docs/INSTALL.md).
+
+The React operator UI is a separate Vite app under `ui/`:
+
+```bash
+cd ui
+npm install
+npm run dev
+```
+
+By default Vite uses `http://localhost:3000`. If that port is unavailable or
+reserved, run Vite on another local port, for example:
+
+```bash
+npm exec vite -- --host 127.0.0.1 --port 3400
+```
 
 The Docker smoke check validates service health, a read-only T0 orchestration,
 server-side execution token persistence, gateway execution by `token_id`, audit
@@ -116,24 +138,28 @@ eaap-control-plane/
 ├── orchestrator/        EAAP-ARCH-003 decision pipeline (main service)
 ├── governance/          GR-001 to GR-011 rule evaluators (governance engine)
 ├── execution-gateway/   Automation Gateway - sole execution interface (GR-007)
-├── agents/              Domain agent framework + Nutanix agent (EAAP-ARCH-001)
+├── agents/              Domain agent framework + 12 built-in domains (EAAP-ARCH-001)
 ├── audit/               Immutable audit service (GR-008)
-├── policy-engine/       Organisational policy enforcement (Phase 2)
-├── evidence-engine/     RAG/vector knowledge retrieval (Phase 2)
+├── approval-workflow/   Persistent approval queue and token issuance
+├── policy-engine/       Organisational policy enforcement
+├── evidence-engine/     RAG/vector knowledge retrieval
 ├── api/                 OpenAPI contracts
 ├── docs/
 │   ├── adr/             Architecture Decision Records (ADR-001 to ADR-010)
 │   ├── hld/             High Level Design (EAAP-ARCH-005-HLD)
 │   ├── threat-model/    EAAP-THREAT-MODEL-001 (9 threat categories)
-│   └── runbooks/        Operational runbooks (Phase 2)
+│   ├── release/         Release readiness records
+│   ├── runbooks/        Operational runbooks
+│   └── trust/           Current trust model documentation
 ├── security/
 │   └── rbac/            RBAC model (roles, permissions, tier requirements)
 ├── deployments/
 │   ├── docker/          Dockerfiles + postgres init + prometheus config
-│   └── kubernetes/      K8s scaffold (orchestrator/governance)
+│   └── kubernetes/      K8s scaffold for services and local stateful dependencies
 ├── examples/
 │   └── workflows/       Nutanix cluster expansion end-to-end workflow
-└── tests/               Integration + E2E test suites (Phase 2)
+├── ui/                  React operator control panel
+└── tests/               Integration + E2E test suites
 ```
 
 ---
@@ -142,9 +168,9 @@ eaap-control-plane/
 
 | Phase | Status | Key Deliverables |
 |-------|--------|-----------------|
-| 1 | **Complete** | Shared models, Governance Engine (GR-001–011), Orchestration Pipeline (EAAP-ARCH-003), Execution Gateway, HTTP Domain Agent Registry, persisted history/search, Docker stack, ADRs, Tests (38 pass) |
+| 1 | **Complete** | Shared models, Governance Engine (GR-001–011), Orchestration Pipeline (EAAP-ARCH-003), Execution Gateway, HTTP Domain Agent Registry, persisted history/search, Docker stack, ADRs, Tests (80 pass) |
 | 2 | **Implemented** | 12 domain agents, Policy Engine wiring, Evidence Engine/Qdrant wiring, PostgreSQL request/response/approval persistence, NATS delegation/response events, audit chain persistence, ServiceNow/Jira write-back hooks, vendor telemetry adapter boundaries |
-| 3 | **Complete** | Enterprise React UI with Settings/About/Help workspace, runtime configuration diagnostics, Prometheus/Grafana metrics coverage, complete Kubernetes base scaffold, Vault configuration boundary, NetworkPolicy/mTLS-ready deployment posture |
+| 3 | **Complete** | Enterprise React UI with overview, request intake, history search, approval queue, audit explorer, readiness, and settings views; runtime configuration diagnostics; Prometheus/Grafana metrics coverage; complete Kubernetes base scaffold; Vault configuration boundary; NetworkPolicy/mTLS-ready deployment posture |
 | 4 | **Implemented** | Production RBAC enforcement layer, tenant-scoped access checks, approval-tier authorization, HS256 JWT/trusted-header identity, Vault secret reference resolver, production enforcing overlay, mTLS ingress scaffold, Pod Security labels |
 | 5 | **Implemented** | Signed evidence ingestion provenance, Prometheus SLO alert rules, backup/restore scripts and runbook, SLO/alert response runbook, Phase 5 operational artifact tests |
 
