@@ -55,7 +55,7 @@ class TestTokenValidator:
         assert exc_info.value.code == "ACTOR_NOT_AUTHORIZED"
         assert exc_info.value.governing_rule.value == "GR-007"
 
-    def test_tenant_scope_mismatch_blocked(self):
+    def test_request_tenant_scope_mismatch_blocked(self):
         token = make_valid_token(tenant_id="tenant-a")
         with pytest.raises(TokenValidationError) as exc_info:
             self.validator.validate(

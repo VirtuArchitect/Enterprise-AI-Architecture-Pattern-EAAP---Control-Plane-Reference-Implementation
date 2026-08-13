@@ -9,7 +9,6 @@ Supports air-gapped operation: all processing is local.
 
 from __future__ import annotations
 
-import hashlib
 import os
 import uuid
 from dataclasses import dataclass, field
