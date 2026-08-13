@@ -17,6 +17,9 @@ import {
   Shield,
   SlidersHorizontal,
   TicketCheck,
+  Trash2,
+  UserPlus,
+  Users,
   Workflow,
   X,
 } from 'lucide-react';
@@ -28,15 +31,25 @@ import type { IntegrationItem, SettingItem, SettingsSection } from '../types/eaa
 type OperatorSettings = {
   tenant: string;
   user: string;
+  roles: string;
   defaultEnvironment: string;
   defaultUrgency: string;
   approvalView: string;
   historyLimit: string;
 };
 
+type LocalUser = {
+  id: string;
+  displayName: string;
+  subject: string;
+  tenant: string;
+  roles: string[];
+};
+
 const DEFAULT_OPERATOR_SETTINGS: OperatorSettings = {
   tenant: 'tenant-default',
   user: 'operator@enterprise.com',
+  roles: 'orchestrator-user',
   defaultEnvironment: 'production',
   defaultUrgency: 'Medium',
   approvalView: 'ALL',
@@ -55,6 +68,7 @@ const SECTION_ICONS: Record<string, typeof ServerCog> = {
 type SettingsTab =
   | 'configuration'
   | 'operator'
+  | 'local-users'
   | 'ecosystem'
   | 'services'
   | 'identity'
@@ -68,6 +82,7 @@ type SettingsTab =
 const SETTINGS_TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: 'configuration', label: 'Configuration' },
   { id: 'operator', label: 'Operator Defaults' },
+  { id: 'local-users', label: 'Local Users' },
   { id: 'ecosystem', label: 'Enterprise Ecosystem' },
   { id: 'services', label: 'Services' },
   { id: 'identity', label: 'Identity' },
@@ -94,11 +109,49 @@ const INTEGRATION_ICONS: Record<string, typeof ServerCog> = {
   'vendor-telemetry': SlidersHorizontal,
 };
 
+const LOCAL_USERS_KEY = 'eaap_local_users';
+const IDENTITY_UPDATED_EVENT = 'eaap-identity-updated';
+const ROLE_OPTIONS = [
+  'orchestrator-user',
+  'approver-tier1',
+  'approver-tier2',
+  'approver-tier3',
+  'gateway-executor',
+  'auditor',
+  'platform-admin',
+  'security-admin',
+];
+
+const DEFAULT_LOCAL_USERS: LocalUser[] = [
+  {
+    id: 'operator-enterprise',
+    displayName: 'Operator',
+    subject: 'operator@enterprise.com',
+    tenant: 'tenant-default',
+    roles: ['orchestrator-user'],
+  },
+  {
+    id: 'approver-enterprise',
+    displayName: 'Tier 2 Approver',
+    subject: 'approver@enterprise.com',
+    tenant: 'tenant-default',
+    roles: ['approver-tier2'],
+  },
+  {
+    id: 'admin-enterprise',
+    displayName: 'Platform Admin',
+    subject: 'admin@enterprise.com',
+    tenant: 'tenant-default',
+    roles: ['platform-admin'],
+  },
+];
+
 function readSetting(key: keyof OperatorSettings, fallback: string) {
   if (typeof window === 'undefined') return fallback;
   const mappedKey =
     key === 'tenant' ? 'eaap_tenant' :
       key === 'user' ? 'eaap_user' :
+        key === 'roles' ? 'eaap_roles' :
         `eaap_settings_${key}`;
   return localStorage.getItem(mappedKey) ?? fallback;
 }
@@ -107,8 +160,45 @@ function writeSetting(key: keyof OperatorSettings, value: string) {
   const mappedKey =
     key === 'tenant' ? 'eaap_tenant' :
       key === 'user' ? 'eaap_user' :
+        key === 'roles' ? 'eaap_roles' :
         `eaap_settings_${key}`;
   localStorage.setItem(mappedKey, value);
+}
+
+function emitIdentityUpdated() {
+  window.dispatchEvent(new Event(IDENTITY_UPDATED_EVENT));
+}
+
+function makeLocalUserId(subject: string, tenant: string) {
+  return `${subject.trim().toLowerCase()}::${tenant.trim().toLowerCase()}`;
+}
+
+function readLocalUsers(): LocalUser[] {
+  if (typeof window === 'undefined') return DEFAULT_LOCAL_USERS;
+  const raw = localStorage.getItem(LOCAL_USERS_KEY);
+  if (!raw) return DEFAULT_LOCAL_USERS;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return DEFAULT_LOCAL_USERS;
+    return parsed
+      .filter((item): item is LocalUser => (
+        typeof item?.id === 'string'
+        && typeof item?.displayName === 'string'
+        && typeof item?.subject === 'string'
+        && typeof item?.tenant === 'string'
+        && Array.isArray(item?.roles)
+      ))
+      .map((item) => ({
+        ...item,
+        roles: item.roles.map(String).filter(Boolean),
+      }));
+  } catch {
+    return DEFAULT_LOCAL_USERS;
+  }
+}
+
+function writeLocalUsers(users: LocalUser[]) {
+  localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(users));
 }
 
 function StatusPill({ configured }: { configured: boolean }) {
@@ -730,10 +820,215 @@ function HelpPanel() {
   );
 }
 
+function LocalUsersPanel({
+  activeUser,
+  activeTenant,
+  activeRoles,
+  onActivate,
+}: {
+  activeUser: string;
+  activeTenant: string;
+  activeRoles: string;
+  onActivate: (user: LocalUser) => void;
+}) {
+  const [users, setUsers] = useState<LocalUser[]>(readLocalUsers);
+  const [draft, setDraft] = useState({
+    displayName: '',
+    subject: '',
+    tenant: activeTenant,
+    roles: ['orchestrator-user'],
+  });
+  const [message, setMessage] = useState<string | null>(null);
+
+  function persistUsers(nextUsers: LocalUser[]) {
+    setUsers(nextUsers);
+    writeLocalUsers(nextUsers);
+  }
+
+  function toggleRole(role: string) {
+    setDraft((current) => ({
+      ...current,
+      roles: current.roles.includes(role)
+        ? current.roles.filter((item) => item !== role)
+        : [...current.roles, role],
+    }));
+  }
+
+  function createUser() {
+    const subject = draft.subject.trim();
+    const tenant = draft.tenant.trim();
+    if (!subject || !tenant || draft.roles.length === 0) {
+      setMessage('Subject, tenant, and at least one role are required.');
+      return;
+    }
+    const nextUser: LocalUser = {
+      id: makeLocalUserId(subject, tenant),
+      displayName: draft.displayName.trim() || subject,
+      subject,
+      tenant,
+      roles: draft.roles,
+    };
+    persistUsers([
+      nextUser,
+      ...users.filter((user) => user.id !== nextUser.id),
+    ]);
+    setDraft({
+      displayName: '',
+      subject: '',
+      tenant,
+      roles: ['orchestrator-user'],
+    });
+    setMessage('Local user saved.');
+  }
+
+  function removeUser(userId: string) {
+    persistUsers(users.filter((user) => user.id !== userId));
+    setMessage('Local user removed.');
+  }
+
+  return (
+    <div className="grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
+      <section className="panel overflow-hidden">
+        <div className="panel-header flex items-start gap-3">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded border border-slate-200 bg-slate-50 text-slate-600">
+            <UserPlus className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="label">Local users</p>
+            <h2 className="text-base font-semibold text-slate-950">Create local console user</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Local users are browser-only profiles for the development console. Production identity remains OIDC or trusted proxy headers.
+            </p>
+          </div>
+        </div>
+        <div className="grid gap-4 p-5">
+          <label className="space-y-1">
+            <span className="label">Display name</span>
+            <input
+              className="field"
+              value={draft.displayName}
+              onChange={(event) => setDraft((current) => ({ ...current, displayName: event.target.value }))}
+              placeholder="CAB approver"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="label">User subject</span>
+            <input
+              className="field"
+              value={draft.subject}
+              onChange={(event) => setDraft((current) => ({ ...current, subject: event.target.value }))}
+              placeholder="approver@enterprise.com"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="label">Tenant</span>
+            <input
+              className="field"
+              value={draft.tenant}
+              onChange={(event) => setDraft((current) => ({ ...current, tenant: event.target.value }))}
+              placeholder="tenant-default"
+            />
+          </label>
+          <div className="space-y-2">
+            <span className="label">Roles</span>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {ROLE_OPTIONS.map((role) => (
+                <label key={role} className="flex min-h-10 items-center gap-2 rounded border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={draft.roles.includes(role)}
+                    onChange={() => toggleRole(role)}
+                  />
+                  <span className="font-mono text-xs">{role}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+          {message && (
+            <div className="rounded border border-cyan-200 bg-cyan-50 p-3 text-sm text-cyan-950">{message}</div>
+          )}
+          <button type="button" className="primary-button w-fit" onClick={createUser}>
+            <UserPlus className="h-4 w-4" />
+            Create local user
+          </button>
+        </div>
+      </section>
+
+      <section className="panel overflow-hidden">
+        <div className="panel-header flex items-start gap-3">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded border border-slate-200 bg-slate-50 text-slate-600">
+            <Users className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="label">Active profile</p>
+            <h2 className="text-base font-semibold text-slate-950">{activeUser}</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              {activeTenant} | {activeRoles}
+            </p>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="enterprise-table">
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Tenant</th>
+                <th>Roles</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((user) => {
+                const active = user.subject === activeUser && user.tenant === activeTenant;
+                return (
+                  <tr key={user.id}>
+                    <td>
+                      <div className="font-semibold text-slate-950">{user.displayName}</div>
+                      <div className="mt-1 font-mono text-xs text-slate-500">{user.subject}</div>
+                    </td>
+                    <td className="font-mono text-xs">{user.tenant}</td>
+                    <td>
+                      <div className="flex flex-wrap gap-1">
+                        {user.roles.map((role) => (
+                          <span key={role} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700">{role}</span>
+                        ))}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="flex gap-2">
+                        <button type="button" className="secondary-button h-8 px-2" onClick={() => onActivate(user)} disabled={active}>
+                          {active ? 'Active' : 'Use'}
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-button h-8 px-2 text-rose-700 hover:bg-rose-50"
+                          onClick={() => removeUser(user.id)}
+                          aria-label={`Remove ${user.displayName}`}
+                          title={`Remove ${user.displayName}`}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="border-t border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-600">
+          Activating a local user sets the console identity headers used by requests, approvals, audit queries, and history searches in local/advisory mode.
+        </div>
+      </section>
+    </div>
+  );
+}
+
 export function SettingsPage() {
   const [settings, setSettings] = useState<OperatorSettings>(() => ({
     tenant: readSetting('tenant', DEFAULT_OPERATOR_SETTINGS.tenant),
     user: readSetting('user', DEFAULT_OPERATOR_SETTINGS.user),
+    roles: readSetting('roles', DEFAULT_OPERATOR_SETTINGS.roles),
     defaultEnvironment: readSetting('defaultEnvironment', DEFAULT_OPERATOR_SETTINGS.defaultEnvironment),
     defaultUrgency: readSetting('defaultUrgency', DEFAULT_OPERATOR_SETTINGS.defaultUrgency),
     approvalView: readSetting('approvalView', DEFAULT_OPERATOR_SETTINGS.approvalView),
@@ -787,6 +1082,22 @@ export function SettingsPage() {
     Object.entries(settings).forEach(([key, value]) => {
       writeSetting(key as keyof OperatorSettings, value);
     });
+    emitIdentityUpdated();
+    setSaved(true);
+  }
+
+  function activateLocalUser(user: LocalUser) {
+    const nextSettings = {
+      ...settings,
+      tenant: user.tenant,
+      user: user.subject,
+      roles: user.roles.join(','),
+    };
+    setSettings(nextSettings);
+    writeSetting('tenant', nextSettings.tenant);
+    writeSetting('user', nextSettings.user);
+    writeSetting('roles', nextSettings.roles);
+    emitIdentityUpdated();
     setSaved(true);
   }
 
@@ -878,6 +1189,10 @@ export function SettingsPage() {
             <input className="field" value={settings.user} onChange={(event) => update('user', event.target.value)} />
           </label>
           <label className="space-y-1">
+            <span className="label">Roles</span>
+            <input className="field" value={settings.roles} onChange={(event) => update('roles', event.target.value)} />
+          </label>
+          <label className="space-y-1">
             <span className="label">Default environment</span>
             <select className="field" value={settings.defaultEnvironment} onChange={(event) => update('defaultEnvironment', event.target.value)}>
               <option value="production">Production</option>
@@ -909,6 +1224,15 @@ export function SettingsPage() {
           </label>
         </div>
       </section>}
+
+      {activeTab === 'local-users' && (
+        <LocalUsersPanel
+          activeUser={settings.user}
+          activeTenant={settings.tenant}
+          activeRoles={settings.roles}
+          onActivate={activateLocalUser}
+        />
+      )}
 
       {isLoading && <div className="panel p-5 text-sm text-slate-500">Loading runtime settings...</div>}
       {isError && <div className="panel border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">Runtime settings are unavailable. Check the orchestrator service.</div>}

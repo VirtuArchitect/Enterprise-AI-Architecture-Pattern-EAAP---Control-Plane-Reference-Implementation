@@ -380,7 +380,8 @@ alternate local port such as `3400` and use `http://127.0.0.1:3400/settings`.
 The Settings page combines:
 
 - browser-local operator defaults such as tenant, user, default environment, default urgency, approval filter, and history result limit
-- sub-sections for Configuration, Operator Defaults, Enterprise Ecosystem, Services, Identity, RBAC, ITSM, Evidence, and Vendors
+- browser-local Local Users profiles for creating and switching development console identities, tenants, and EAAP roles
+- sub-sections for Configuration, Operator Defaults, Local Users, Enterprise Ecosystem, Services, Identity, RBAC, ITSM, Evidence, and Vendors
 - read-only runtime diagnostics from the orchestrator at `GET /v1/settings/runtime`
 - masked secret status for database, JWT, ServiceNow, Jira, and Qdrant credentials
 - enterprise ecosystem visibility for ServiceNow, Jira, SIEM, CMDB, PAM, secrets manager, GitOps, CI/CD, monitoring, evidence store, NATS, and vendor telemetry
@@ -388,6 +389,12 @@ The Settings page combines:
 
 Secret values are never returned to the UI. Only configured/unset status is shown.
 Secret inputs are write-only: leave a configured secret blank to keep the existing value.
+
+Local Users are development-console profiles stored in the browser. Activating a
+profile updates the `X-EAAP-User`, `X-EAAP-Tenant`, and `X-EAAP-Roles` headers
+used by the local/advisory workflow. Production deployments should use OIDC,
+LDAP/AD, Entra ID, or trusted upstream identity headers instead of browser-local
+profiles.
 
 ### 7. Stop or Reset
 

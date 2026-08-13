@@ -28,6 +28,8 @@ import { SettingsPage } from './pages/SettingsPage';
 import { ReadinessPage } from './pages/ReadinessPage';
 import { getOrchestratorHealth } from './api/client';
 
+const IDENTITY_UPDATED_EVENT = 'eaap-identity-updated';
+
 const qc = new QueryClient({
   defaultOptions: {
     queries: {
@@ -174,6 +176,21 @@ function TopBar() {
   const [roles, setRoles] = useState(() => getStored('eaap_roles', 'orchestrator-user'));
   const [searchText, setSearchText] = useState('');
 
+  useEffect(() => {
+    function refreshIdentity() {
+      setTenant(getStored('eaap_tenant', 'tenant-default'));
+      setUser(getStored('eaap_user', 'operator@enterprise.com'));
+      setRoles(getStored('eaap_roles', 'orchestrator-user'));
+    }
+
+    window.addEventListener(IDENTITY_UPDATED_EVENT, refreshIdentity);
+    window.addEventListener('storage', refreshIdentity);
+    return () => {
+      window.removeEventListener(IDENTITY_UPDATED_EVENT, refreshIdentity);
+      window.removeEventListener('storage', refreshIdentity);
+    };
+  }, []);
+
   const initials = useMemo(() => {
     const name = user.split('@')[0] || 'operator';
     return name
@@ -186,16 +203,19 @@ function TopBar() {
   function persistTenant(value: string) {
     setTenant(value);
     localStorage.setItem('eaap_tenant', value);
+    window.dispatchEvent(new Event(IDENTITY_UPDATED_EVENT));
   }
 
   function persistUser(value: string) {
     setUser(value);
     localStorage.setItem('eaap_user', value);
+    window.dispatchEvent(new Event(IDENTITY_UPDATED_EVENT));
   }
 
   function persistRoles(value: string) {
     setRoles(value);
     localStorage.setItem('eaap_roles', value);
+    window.dispatchEvent(new Event(IDENTITY_UPDATED_EVENT));
   }
 
   function submitSearch(event: FormEvent) {
