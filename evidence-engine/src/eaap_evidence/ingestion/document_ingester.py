@@ -9,7 +9,6 @@ Supports air-gapped operation: all processing is local.
 
 from __future__ import annotations
 
-import hashlib
 import os
 import uuid
 from dataclasses import dataclass, field
@@ -17,6 +16,7 @@ from typing import Any, List, Optional
 
 from eaap_shared.enums import DomainType, EvidenceClass
 from eaap_shared.logging import get_logger
+from eaap_shared.provenance import document_sha256
 
 logger = get_logger(__name__)
 
@@ -35,6 +35,9 @@ class DocumentMetadata:
     chunk_index: int
     total_chunks: int
     document_hash: str = ""      # SHA-256 of full document for dedup
+    signer: str | None = None
+    signature: str | None = None
+    provenance_status: str = "unsigned"
 
 
 @dataclass
@@ -83,7 +86,7 @@ class DocumentIngester:
                 success=False,
             )
 
-        doc_hash = hashlib.sha256(text.encode()).hexdigest()
+        doc_hash = metadata.document_hash or document_sha256(text)
         chunks = self._chunk_text(text)
         collection = self._collection_name(metadata.domain)
         await self._ensure_collection(collection)
@@ -104,6 +107,9 @@ class DocumentIngester:
                     "chunk_index": i,
                     "total_chunks": len(chunks),
                     "document_hash": doc_hash,
+                    "signer": metadata.signer,
+                    "signature": metadata.signature,
+                    "provenance_status": metadata.provenance_status,
                     "claim": chunk[:200],
                 }
                 point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{doc_hash}:{i}"))

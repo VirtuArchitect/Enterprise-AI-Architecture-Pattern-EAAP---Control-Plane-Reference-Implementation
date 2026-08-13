@@ -1,181 +1,292 @@
-import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
-  Activity, Shield, CheckSquare, Database,
-  ArrowRight, Server, Zap, Lock
+  Activity,
+  ArrowRight,
+  CheckSquare,
+  ChevronRight,
+  Database,
+  LockKeyhole,
+  Server,
+  ShieldCheck,
+  TimerReset,
 } from 'lucide-react';
 import clsx from 'clsx';
-import { getOrchestratorHealth, getPendingApprovals } from '../api/client';
+import { getOrchestratorHealth, getPendingApprovals, getPlatformHealth } from '../api/client';
+import type { ServiceHealth, ServiceHealthName } from '../api/client';
 
-function ServiceDot({ healthy }: { healthy: boolean }) {
-  return (
-    <span className="relative flex h-2 w-2">
-      {healthy && (
-        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-      )}
-      <span className={clsx(
-        'relative inline-flex rounded-full h-2 w-2',
-        healthy ? 'bg-emerald-500' : 'bg-red-500',
-      )} />
-    </span>
-  );
-}
+const RULES = [
+  ['GR-001', 'Governance before action', 'Blocking'],
+  ['GR-002', 'Evidence classified', 'Blocking'],
+  ['GR-003', 'Confidence quantified', 'Blocking'],
+  ['GR-004', 'Human approval routing', 'Routing'],
+  ['GR-005', 'Conflict resolution', 'Blocking'],
+  ['GR-006', 'Conservative path', 'Escalation'],
+  ['GR-007', 'Gateway-only execution', 'Blocking'],
+  ['GR-008', 'Immutable audit trail', 'Blocking'],
+  ['GR-009', 'Rollback plan required', 'Blocking'],
+  ['GR-010', 'Domain isolation', 'Warning'],
+  ['GR-011', 'Accountability owners', 'Warning'],
+] as const;
 
-function StatCard({
-  icon: Icon, label, value, sub, accent = 'blue',
+const SERVICE_ROWS = [
+  ['orchestrator', 'Orchestrator', '8000', 'Request intake and decision synthesis', ShieldCheck],
+  ['governance', 'Governance', '8001', 'GR-001 to GR-011 evaluation', LockKeyhole],
+  ['gateway', 'Execution Gateway', '8002', 'Token-gated automation interface', Server],
+  ['audit', 'Audit', '8003', 'Immutable event chain', Database],
+] as const;
+
+const EMPTY_PLATFORM_HEALTH: Partial<Record<ServiceHealthName, ServiceHealth>> = {};
+
+function Kpi({
+  label,
+  value,
+  detail,
+  tone = 'slate',
+  to,
+  actionLabel,
 }: {
-  icon: React.ElementType;
   label: string;
   value: string | number;
-  sub?: string;
-  accent?: 'blue' | 'green' | 'amber' | 'red';
+  detail: string;
+  tone?: 'slate' | 'green' | 'amber' | 'rose' | 'cyan';
+  to?: string;
+  actionLabel?: string;
 }) {
-  const colours = {
-    blue:  { bg: 'bg-blue-500/10',  text: 'text-blue-400',  icon: 'text-blue-400'  },
-    green: { bg: 'bg-emerald-500/10', text: 'text-emerald-400', icon: 'text-emerald-400' },
-    amber: { bg: 'bg-amber-500/10', text: 'text-amber-400', icon: 'text-amber-400' },
-    red:   { bg: 'bg-red-500/10',   text: 'text-red-400',   icon: 'text-red-400'   },
-  }[accent];
+  const toneClass = {
+    slate: 'bg-slate-100 text-slate-700',
+    green: 'bg-emerald-50 text-emerald-700',
+    amber: 'bg-amber-50 text-amber-800',
+    rose: 'bg-rose-50 text-rose-700',
+    cyan: 'bg-cyan-50 text-cyan-800',
+  }[tone];
+
+  const content = (
+    <>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="label">{label}</p>
+          <p className="mt-2 text-2xl font-semibold tracking-tight text-slate-950">{value}</p>
+          <p className="mt-1 text-sm text-slate-500">{detail}</p>
+        </div>
+        <span className={clsx('rounded px-2 py-1 text-xs font-semibold', toneClass)}>Live</span>
+      </div>
+      {actionLabel && (
+        <div className="mt-4 flex items-center gap-1 text-sm font-semibold text-cyan-700">
+          {actionLabel}
+          <ChevronRight className="h-4 w-4" />
+        </div>
+      )}
+    </>
+  );
+
+  if (to) {
+    return (
+      <Link
+        to={to}
+        className="panel block p-4 transition hover:border-cyan-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-cyan-200"
+        aria-label={`${label}: ${value}. ${actionLabel ?? detail}`}
+      >
+        {content}
+      </Link>
+    );
+  }
 
   return (
-    <div className="bg-[#151820] border border-slate-800 rounded-xl p-5">
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-xs text-slate-500 mb-2">{label}</p>
-          <p className="text-2xl font-bold text-white">{value}</p>
-          {sub && <p className="text-xs text-slate-500 mt-1">{sub}</p>}
-        </div>
-        <div className={clsx('w-9 h-9 rounded-lg flex items-center justify-center', colours.bg)}>
-          <Icon className={clsx('w-4 h-4', colours.icon)} />
-        </div>
-      </div>
+    <div className="panel p-4">
+      {content}
     </div>
   );
 }
 
-const RULES = [
-  { id: 'GR-001', desc: 'Governance before action',              type: 'Blocking'  },
-  { id: 'GR-002', desc: 'Evidence classified (EC-1 to EC-5)',    type: 'Blocking'  },
-  { id: 'GR-003', desc: 'Confidence quantified',                 type: 'Blocking'  },
-  { id: 'GR-004', desc: 'Human approval above threshold',        type: 'Routing'   },
-  { id: 'GR-005', desc: 'Conflicts resolved before execution',   type: 'Blocking'  },
-  { id: 'GR-006', desc: 'Conservative path on uncertainty',      type: 'Escalation'},
-  { id: 'GR-007', desc: 'Gateway sole execution interface',      type: 'Blocking'  },
-  { id: 'GR-008', desc: 'Immutable audit trail',                 type: 'Blocking'  },
-  { id: 'GR-009', desc: 'Rollback plan before execution',        type: 'Blocking'  },
-  { id: 'GR-010', desc: 'Domain isolation enforced',             type: 'Warning'   },
-  { id: 'GR-011', desc: 'Accountability domains named',          type: 'Warning'   },
-];
+function RuleTag({ type }: { type: string }) {
+  const cls =
+    type === 'Blocking'
+      ? 'bg-rose-50 text-rose-700 border-rose-200'
+      : type === 'Routing'
+        ? 'bg-cyan-50 text-cyan-800 border-cyan-200'
+        : type === 'Escalation'
+          ? 'bg-amber-50 text-amber-800 border-amber-200'
+          : 'bg-slate-50 text-slate-600 border-slate-200';
 
-const TYPE_STYLE: Record<string, string> = {
-  Blocking:   'bg-red-500/10 text-red-400',
-  Routing:    'bg-blue-500/10 text-blue-400',
-  Escalation: 'bg-amber-500/10 text-amber-400',
-  Warning:    'bg-slate-700 text-slate-400',
-};
-
-const THRESHOLDS = [
-  { label: 'T0 Automated',       min: 0.85, max: 1.00, colour: '#10b981' },
-  { label: 'T1 Single Approver', min: 0.70, max: 0.85, colour: '#f59e0b' },
-  { label: 'T2 Dual Approver',   min: 0.55, max: 0.70, colour: '#f97316' },
-  { label: 'T3 CAB / Leadership',min: 0.40, max: 0.55, colour: '#ef4444' },
-  { label: 'Hard Block',         min: 0.00, max: 0.40, colour: '#7f1d1d' },
-];
+  return <span className={clsx('rounded border px-2 py-0.5 text-xs font-medium', cls)}>{type}</span>;
+}
 
 export function DashboardPage() {
+  const tenantId = typeof window === 'undefined'
+    ? 'tenant-default'
+    : localStorage.getItem('eaap_tenant') ?? 'tenant-default';
   const { data: health } = useQuery({
-    queryKey: ['health'], queryFn: getOrchestratorHealth, refetchInterval: 30_000,
+    queryKey: ['health'],
+    queryFn: getOrchestratorHealth,
+    refetchInterval: 30_000,
+  });
+  const { data: platformHealth = EMPTY_PLATFORM_HEALTH } = useQuery({
+    queryKey: ['platform-health'],
+    queryFn: getPlatformHealth,
+    refetchInterval: 30_000,
   });
   const { data: approvals = [] } = useQuery({
-    queryKey: ['approvals'], queryFn: () => getPendingApprovals(), refetchInterval: 30_000,
+    queryKey: ['approvals', tenantId],
+    queryFn: () => getPendingApprovals(tenantId),
+    refetchInterval: 30_000,
   });
 
   const online = health?.status === 'healthy';
-  const t3 = approvals.filter((a: any) => a.tier === 'T3').length;
-  const t2 = approvals.filter((a: any) => a.tier === 'T2').length;
+  const tierCounts = approvals.reduce(
+    (acc: Record<string, number>, approval: any) => {
+      acc[approval.tier] = (acc[approval.tier] ?? 0) + 1;
+      return acc;
+    },
+    { T1: 0, T2: 0, T3: 0 },
+  );
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
-
-      {/* Header */}
-      <div className="flex items-start justify-between">
-        <div>
-          <h1 className="text-xl font-semibold text-white">Control Plane</h1>
-          <p className="text-sm text-slate-500 mt-0.5">Enterprise AI Architecture Pattern · Governance Dashboard</p>
+    <div className="mx-auto max-w-7xl space-y-5">
+      <section className="panel overflow-hidden">
+        <div className="flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-4">
+          <div>
+            <p className="label">Operational posture</p>
+            <h2 className="mt-1 text-xl font-semibold text-slate-950">Governed automation control room</h2>
+          </div>
+          <Link to="/request" className="primary-button">
+            New request
+            <ArrowRight className="h-4 w-4" />
+          </Link>
         </div>
-        <Link
-          to="/request"
-          className="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
-        >
-          New Request <ArrowRight className="w-3.5 h-3.5" />
-        </Link>
-      </div>
+        <div className="grid gap-4 p-5 lg:grid-cols-4">
+          <Kpi
+            label="Orchestrator"
+            value={online ? 'Healthy' : 'Unavailable'}
+            detail={health?.version ? `Service version ${health.version}` : 'Awaiting health response'}
+            tone={online ? 'green' : 'rose'}
+          />
+          <Kpi
+            label="Pending approvals"
+            value={approvals.length}
+            detail={`${tierCounts.T3 ?? 0} CAB, ${tierCounts.T2 ?? 0} dual approver`}
+            tone={approvals.length > 0 ? 'amber' : 'green'}
+            to={approvals.length > 0 ? '/approvals' : undefined}
+            actionLabel={approvals.length > 0 ? 'Open approval queue' : undefined}
+          />
+          <Kpi label="Rule coverage" value="11/11" detail="Governance rules evaluated per request" tone="cyan" />
+          <Kpi label="Execution model" value="P-A-E-A" detail="Plan, approve, execute, audit" tone="slate" />
+        </div>
+      </section>
 
-      {/* Stats */}
-      <div className="grid grid-cols-4 gap-4">
-        <StatCard icon={Activity}    label="Orchestrator"       value={online ? 'Online' : 'Offline'} sub={health?.version ? `v${health.version}` : '—'} accent={online ? 'green' : 'red'} />
-        <StatCard icon={CheckSquare} label="Pending Approvals"  value={approvals.length} sub={`${t3} T3 · ${t2} T2 requiring action`} accent={t3 > 0 ? 'red' : approvals.length > 0 ? 'amber' : 'green'} />
-        <StatCard icon={Shield}      label="Governing Rules"    value="GR-001–011" sub="All rules active and enforced" accent="blue" />
-        <StatCard icon={Lock}        label="Framework"          value="EAAP v1.0" sub="AMD-001 v1.3 · Trust Boundary Model" accent="blue" />
-      </div>
+      <div className="grid gap-5 xl:grid-cols-[1.05fr_0.95fr]">
+        <section className="panel">
+          <div className="panel-header flex items-center justify-between">
+            <div>
+              <p className="label">Services</p>
+              <h3 className="text-base font-semibold text-slate-950">Platform health</h3>
+            </div>
+            <span className="inline-flex items-center gap-2 rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+              <Activity className="h-3.5 w-3.5" />
+              30s refresh
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="enterprise-table">
+              <thead>
+                <tr>
+                  <th>Service</th>
+                  <th>Role</th>
+                  <th>Port</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {SERVICE_ROWS.map(([id, name, port, role, Icon]) => {
+                  const serviceHealth = platformHealth[id];
+                  const reachable = serviceHealth?.status === 'healthy';
+                  const statusText = serviceHealth ? (reachable ? 'Reachable' : 'Unknown') : 'Checking';
 
-      {/* Services + Thresholds */}
-      <div className="grid grid-cols-2 gap-4">
+                  return (
+                  <tr key={name}>
+                    <td>
+                      <div className="flex items-center gap-2 font-semibold text-slate-950">
+                        <Icon className="h-4 w-4 text-slate-500" />
+                        {name}
+                      </div>
+                    </td>
+                    <td>{role}</td>
+                    <td className="font-mono text-slate-600">:{port}</td>
+                    <td>
+                      <span
+                        className={clsx(
+                          'inline-flex items-center gap-2 rounded border px-2 py-0.5 text-xs font-semibold',
+                          reachable
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                            : serviceHealth
+                              ? 'border-rose-200 bg-rose-50 text-rose-700'
+                              : 'border-slate-200 bg-slate-50 text-slate-600',
+                        )}
+                        title={serviceHealth?.error}
+                      >
+                        <span
+                          className={clsx(
+                            'h-2 w-2 rounded-full',
+                            reachable ? 'bg-emerald-500' : serviceHealth ? 'bg-rose-500' : 'bg-slate-400',
+                          )}
+                        />
+                        {statusText}
+                      </span>
+                    </td>
+                  </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
 
-        {/* Service health */}
-        <div className="bg-[#151820] border border-slate-800 rounded-xl p-5">
-          <h2 className="text-sm font-semibold text-slate-300 mb-4">Service Health</h2>
-          <div className="space-y-3">
+        <section className="panel">
+          <div className="panel-header">
+            <p className="label">Thresholds</p>
+            <h3 className="text-base font-semibold text-slate-950">Confidence routing</h3>
+          </div>
+          <div className="space-y-3 p-4">
             {[
-              { label: 'Orchestrator',       port: 8000, icon: Zap },
-              { label: 'Governance Engine',  port: 8001, icon: Shield },
-              { label: 'Execution Gateway',  port: 8002, icon: Lock },
-              { label: 'Audit Service',      port: 8003, icon: Database },
-            ].map(({ label, port, icon: Icon }) => (
-              <div key={port} className="flex items-center gap-3">
-                <Icon className="w-3.5 h-3.5 text-slate-600" />
-                <span className="flex-1 text-sm text-slate-400">{label}</span>
-                <span className="text-xs font-mono text-slate-600">:{port}</span>
-                <ServiceDot healthy={online} />
+              ['T0 Automated', '85-100%', 'No human approval'],
+              ['T1 Single approver', '70-84%', 'Low impact, reversible'],
+              ['T2 Dual approver', '55-69%', 'Medium operational risk'],
+              ['T3 CAB / Leadership', '40-54%', 'High impact or override path'],
+              ['Hard block', '0-39%', 'Insufficient evidence'],
+            ].map(([label, range, detail]) => (
+              <div key={label} className="grid grid-cols-[1fr_82px] gap-3 rounded border border-slate-200 p-3">
+                <div>
+                  <div className="text-sm font-semibold text-slate-950">{label}</div>
+                  <div className="text-xs text-slate-500">{detail}</div>
+                </div>
+                <div className="text-right font-mono text-sm font-semibold text-slate-700">{range}</div>
               </div>
             ))}
           </div>
-        </div>
-
-        {/* Confidence thresholds */}
-        <div className="bg-[#151820] border border-slate-800 rounded-xl p-5">
-          <h2 className="text-sm font-semibold text-slate-300 mb-4">Confidence Thresholds</h2>
-          <div className="space-y-2.5">
-            {THRESHOLDS.map(({ label, min, max, colour }) => (
-              <div key={label} className="flex items-center gap-3">
-                <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: colour }} />
-                <span className="flex-1 text-sm text-slate-400">{label}</span>
-                <span className="text-xs font-mono text-slate-500">
-                  {(min * 100).toFixed(0)}–{(max * 100).toFixed(0)}%
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
+        </section>
       </div>
 
-      {/* Governing rules */}
-      <div className="bg-[#151820] border border-slate-800 rounded-xl p-5">
-        <h2 className="text-sm font-semibold text-slate-300 mb-4">Governing Rules Reference</h2>
-        <div className="grid grid-cols-2 gap-x-6 gap-y-2">
-          {RULES.map(({ id, desc, type }) => (
-            <div key={id} className="flex items-center gap-3 py-1.5">
-              <span className="font-mono text-xs font-semibold text-slate-500 w-14 flex-shrink-0">{id}</span>
-              <span className="text-sm text-slate-400 flex-1 truncate" title={desc}>{desc}</span>
-              <span className={clsx('text-[10px] font-semibold px-1.5 py-0.5 rounded flex-shrink-0', TYPE_STYLE[type])}>
-                {type}
-              </span>
+      <section className="panel">
+        <div className="panel-header flex items-center justify-between">
+          <div>
+            <p className="label">Controls</p>
+            <h3 className="text-base font-semibold text-slate-950">Governing rules reference</h3>
+          </div>
+          <span className="inline-flex items-center gap-2 rounded border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-600">
+            <TimerReset className="h-3.5 w-3.5" />
+            Evaluated per request
+          </span>
+        </div>
+        <div className="grid gap-x-6 gap-y-2 p-4 md:grid-cols-2 xl:grid-cols-3">
+          {RULES.map(([rule, label, type]) => (
+            <div key={rule} className="flex items-center gap-3 rounded border border-slate-200 px-3 py-2">
+              <span className="w-14 shrink-0 font-mono text-xs font-semibold text-slate-500">{rule}</span>
+              <span className="min-w-0 flex-1 truncate text-sm text-slate-800">{label}</span>
+              <RuleTag type={type} />
             </div>
           ))}
         </div>
-      </div>
-
+      </section>
     </div>
   );
 }

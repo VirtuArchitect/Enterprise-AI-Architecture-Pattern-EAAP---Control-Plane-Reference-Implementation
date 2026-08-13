@@ -35,7 +35,7 @@ jobs:
         run: |
           pip install -e shared/
           pip install -e execution-gateway/
-          pip install pytest pytest-asyncio structlog
+          pip install pytest pytest-asyncio structlog httpx2
       - name: Run gateway tests
         run: pytest execution-gateway/tests/ -v --tb=short
 
@@ -51,6 +51,8 @@ jobs:
         run: |
           pip install -e shared/
           pip install -e governance/
+          pip install -e audit/
+          pip install -e policy-engine/
           pip install -e agents/
           pip install -e orchestrator/
           pip install pytest pytest-asyncio structlog
@@ -69,7 +71,7 @@ jobs:
         run: |
           pip install -e shared/
           pip install -e approval-workflow/
-          pip install pytest pytest-asyncio structlog
+          pip install pytest pytest-asyncio structlog httpx2
       - name: Run approval workflow tests
         run: pytest approval-workflow/tests/ -v --tb=short
 

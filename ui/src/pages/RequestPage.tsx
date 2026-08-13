@@ -1,257 +1,156 @@
-import React, { useState } from 'react';
+import { FormEvent, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { Send, ChevronDown, ChevronUp, AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ClipboardCheck,
+  FileText,
+  Loader2,
+  Send,
+  ShieldCheck,
+} from 'lucide-react';
 import clsx from 'clsx';
 import { submitRequest } from '../api/client';
-import { GovernanceVerdictBadge } from '../components/GovernanceVerdictBadge';
 import { ConfidenceBar, ConfidenceGauge } from '../components/ConfidenceBar';
+import { GovernanceVerdictBadge } from '../components/GovernanceVerdictBadge';
 import { GoverningRuleTable } from '../components/GoverningRuleTable';
-import type { OrchestrationRequest, OrchestrationResponse } from '../types/eaap';
+import type { DomainType, OrchestrationRequest, OrchestrationResponse } from '../types/eaap';
 
-const PIPELINE_STEPS = [
-  'Intent Classification',
-  'Domain Delegation',
-  'Evidence Aggregation',
-  'Conflict Detection',
-  'Confidence Assessment',
-  'Governance Evaluation',
-  'Output',
+const DOMAINS: DomainType[] = [
+  'nutanix',
+  'vmware',
+  'netapp',
+  'commvault',
+  'windows',
+  'rhel',
+  'network',
+  'security',
+  'identity',
+  'database',
+  'kubernetes',
+  'automation',
 ];
 
-function PipelineAnimation({ active }: { active: boolean }) {
-  const [step, setStep] = useState(0);
-
-  React.useEffect(() => {
-    if (!active) { setStep(0); return; }
-    const id = setInterval(() => setStep(s => Math.min(s + 1, PIPELINE_STEPS.length - 1)), 600);
-    return () => clearInterval(id);
-  }, [active]);
-
-  return (
-    <div className="bg-[#151820] border border-slate-800 rounded-xl p-5">
-      <div className="flex items-center gap-2 mb-4">
-        <Loader2 className="w-4 h-4 text-blue-400 animate-spin" />
-        <span className="text-sm font-medium text-slate-300">Running EAAP-ARCH-003 pipeline…</span>
-      </div>
-      <div className="flex items-center gap-0">
-        {PIPELINE_STEPS.map((s, i) => (
-          <React.Fragment key={s}>
-            <div className="flex flex-col items-center gap-1.5">
-              <div className={clsx(
-                'w-2.5 h-2.5 rounded-full transition-all duration-300 relative',
-                i < step  ? 'bg-emerald-500' :
-                i === step ? 'bg-blue-400 pipeline-step-active' :
-                'bg-slate-700',
-              )} />
-              <span className={clsx(
-                'text-[9px] text-center max-w-[52px] leading-tight',
-                i <= step ? 'text-slate-400' : 'text-slate-700',
-              )}>{s}</span>
-            </div>
-            {i < PIPELINE_STEPS.length - 1 && (
-              <div className={clsx(
-                'flex-1 h-px mb-4 transition-colors duration-300',
-                i < step ? 'bg-emerald-500/40' : 'bg-slate-800',
-              )} />
-            )}
-          </React.Fragment>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function DomainCard({ rec }: { rec: any }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="border border-slate-800 rounded-lg overflow-hidden">
-      <button
-        className="w-full flex items-center gap-3 px-4 py-3 hover:bg-slate-800/30 transition-colors text-left"
-        onClick={() => setOpen(o => !o)}
-      >
-        <span className="font-mono text-xs font-bold text-blue-400 uppercase tracking-wider w-20 flex-shrink-0">
-          {rec.domain}
-        </span>
-        <div className="flex-1 min-w-0">
-          <ConfidenceBar confidence={rec.confidence_score} height="xs" />
-        </div>
-        <span className="text-xs text-slate-600 ml-2 flex-shrink-0">
-          {rec.evidence.lowest_class} · {rec.blast_radius}
-        </span>
-        {open ? <ChevronUp className="w-3.5 h-3.5 text-slate-500" /> : <ChevronDown className="w-3.5 h-3.5 text-slate-500" />}
-      </button>
-      {open && (
-        <div className="px-4 pb-4 pt-1 border-t border-slate-800 space-y-3">
-          <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-wrap">
-            {rec.recommendation}
-          </p>
-          {rec.rollback_steps.length > 0 && (
-            <div>
-              <p className="text-xs font-semibold text-slate-500 mb-2">Rollback Steps</p>
-              <ol className="space-y-1">
-                {rec.rollback_steps.map((s: string, i: number) => (
-                  <li key={i} className="text-xs text-slate-400 flex gap-2">
-                    <span className="text-slate-600">{i + 1}.</span> {s}
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
-          {rec.contraindications.length > 0 && (
-            <div>
-              <p className="text-xs font-semibold text-amber-500/70 mb-2">Contraindications</p>
-              <ul className="space-y-1">
-                {rec.contraindications.map((c: string, i: number) => (
-                  <li key={i} className="text-xs text-amber-400/70 flex gap-2">
-                    <span>⚠</span> {c}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
+function getStored(key: string, fallback: string) {
+  if (typeof window === 'undefined') return fallback;
+  return localStorage.getItem(key) ?? fallback;
 }
 
 function ResultPanel({ response }: { response: OrchestrationResponse }) {
-  const [showRules, setShowRules] = useState(false);
-  const [showDomains, setShowDomains] = useState(false);
-
-  const blockingRules = response.governance.rule_evaluations.filter(e => e.result === 'FAIL' && e.blocking);
-  const warnings = response.governance.rule_evaluations.filter(e => e.result === 'WARNING');
+  const blockingRules = response.governance.rule_evaluations.filter(
+    (item) => item.result === 'FAIL' && item.blocking,
+  );
+  const passCount = response.governance.rule_evaluations.filter((item) => item.result === 'PASS').length;
 
   return (
-    <div className="space-y-4 animate-slide-in">
-
-      {/* Verdict card */}
-      <div className={clsx(
-        'rounded-xl border p-5',
-        response.governance.verdict === 'PROCEED'  ? 'bg-emerald-500/5 border-emerald-500/20' :
-        response.governance.verdict === 'ESCALATE' ? 'bg-amber-500/5  border-amber-500/20'  :
-        'bg-red-500/5 border-red-500/20',
-      )}>
-        <div className="flex items-start gap-4">
-          <ConfidenceGauge confidence={response.aggregate_confidence} />
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 mb-2 flex-wrap">
-              <GovernanceVerdictBadge verdict={response.governance.verdict} size="lg" />
-              <span className="text-xs text-slate-500 font-mono">{response.correlation_id.slice(0, 16)}…</span>
-            </div>
-            <p className="text-sm text-slate-400 leading-relaxed">{response.governance.rationale}</p>
-            <div className="flex items-center gap-4 mt-3">
-              <div>
-                <p className="text-[10px] text-slate-600 mb-0.5">Approval Required</p>
-                <p className="text-sm font-semibold text-white">{
-                  { T0: 'None (Automated)', T1: 'Single Approver', T2: 'Dual Approver', T3: 'CAB / Leadership' }
-                  [response.required_approval_tier] ?? response.required_approval_tier
-                }</p>
+    <div className="space-y-5">
+      <section className="panel overflow-hidden">
+        <div className="border-b border-slate-200 px-5 py-4">
+          <div className="flex items-start gap-4">
+            <ConfidenceGauge confidence={response.aggregate_confidence} />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <GovernanceVerdictBadge verdict={response.governance.verdict} size="lg" />
+                <span className="rounded bg-slate-100 px-2 py-1 font-mono text-xs text-slate-600">
+                  {response.correlation_id}
+                </span>
+                <Link
+                  to={`/history?correlation_id=${encodeURIComponent(response.correlation_id)}`}
+                  className="rounded border border-cyan-200 bg-cyan-50 px-2 py-1 text-xs font-semibold text-cyan-800 hover:bg-cyan-100"
+                >
+                  View in history
+                </Link>
               </div>
-              <div>
-                <p className="text-[10px] text-slate-600 mb-0.5">Decision</p>
-                <p className="text-sm font-mono text-slate-300">{response.decision}</p>
+              <p className="mt-3 text-sm leading-relaxed text-slate-700">{response.governance.rationale}</p>
+              <div className="mt-4 grid gap-3 md:grid-cols-4">
+                <div className="rounded border border-slate-200 p-3">
+                  <div className="label">Decision</div>
+                  <div className="mt-1 truncate font-mono text-sm font-semibold text-slate-950">{response.decision}</div>
+                </div>
+                <div className="rounded border border-slate-200 p-3">
+                  <div className="label">Approval</div>
+                  <div className="mt-1 text-sm font-semibold text-slate-950">{response.required_approval_tier}</div>
+                </div>
+                <div className="rounded border border-slate-200 p-3">
+                  <div className="label">Rules passed</div>
+                  <div className="mt-1 text-sm font-semibold text-slate-950">
+                    {passCount}/{response.governance.rule_evaluations.length}
+                  </div>
+                </div>
+                <div className="rounded border border-slate-200 p-3">
+                  <div className="label">Conflicts</div>
+                  <div className="mt-1 text-sm font-semibold text-slate-950">{response.conflicts_detected.length}</div>
+                </div>
               </div>
-              <div>
-                <p className="text-[10px] text-slate-600 mb-0.5">Conflicts</p>
-                <p className="text-sm text-slate-300">
-                  {response.conflicts_detected.length === 0
-                    ? <span className="text-emerald-400">None</span>
-                    : <span className="text-amber-400">{response.conflicts_detected.length} resolved</span>
-                  }
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Blocking rule callout */}
-      {blockingRules.length > 0 && (
-        <div className="bg-red-500/5 border border-red-500/20 rounded-xl p-4">
-          <div className="flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-            <div>
-              <p className="text-sm font-semibold text-red-400 mb-1">Execution Blocked</p>
-              {blockingRules.map(r => (
-                <p key={r.rule} className="text-sm text-red-300/70">
-                  <span className="font-mono">{r.rule}</span>: {r.rationale}
-                </p>
-              ))}
             </div>
           </div>
         </div>
-      )}
 
-      {/* Recommendation */}
-      <div className="bg-[#151820] border border-slate-800 rounded-xl p-5">
-        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">
-          Authoritative Recommendation
-        </p>
-        <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-wrap">
-          {response.recommendation}
-        </p>
-      </div>
-
-      {/* Governing rules */}
-      <div className="bg-[#151820] border border-slate-800 rounded-xl overflow-hidden">
-        <button
-          className="w-full flex items-center justify-between px-5 py-4 hover:bg-slate-800/30 transition-colors"
-          onClick={() => setShowRules(o => !o)}
-        >
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold text-slate-300">Governing Rules</span>
-            <span className="text-xs bg-slate-800 text-slate-400 px-2 py-0.5 rounded-full">
-              {response.governance.rule_evaluations.filter(e => e.result === 'PASS').length}/
-              {response.governance.rule_evaluations.length} passed
-            </span>
-            {blockingRules.length > 0 && (
-              <span className="text-xs bg-red-500/10 text-red-400 px-2 py-0.5 rounded-full">
-                {blockingRules.length} blocking
-              </span>
-            )}
-          </div>
-          {showRules ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
-        </button>
-        {showRules && (
-          <div className="px-3 pb-3 border-t border-slate-800">
-            <GoverningRuleTable evaluations={response.governance.rule_evaluations} />
+        {blockingRules.length > 0 && (
+          <div className="border-b border-rose-100 bg-rose-50 px-5 py-3">
+            <div className="flex gap-2 text-sm text-rose-800">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div>
+                <div className="font-semibold">Execution is blocked until these controls are resolved.</div>
+                <div className="mt-1 space-y-1">
+                  {blockingRules.map((item) => (
+                    <div key={item.rule}>
+                      <span className="font-mono font-semibold">{item.rule}</span>: {item.rationale}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
         )}
-      </div>
 
-      {/* Domain recommendations */}
-      {response.domain_recommendations.length > 0 && (
-        <div className="bg-[#151820] border border-slate-800 rounded-xl overflow-hidden">
-          <button
-            className="w-full flex items-center justify-between px-5 py-4 hover:bg-slate-800/30 transition-colors"
-            onClick={() => setShowDomains(o => !o)}
-          >
-            <span className="text-sm font-semibold text-slate-300">
-              Domain Assessments ({response.domain_recommendations.length})
-            </span>
-            {showDomains ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
-          </button>
-          {showDomains && (
-            <div className="px-3 pb-3 space-y-1 border-t border-slate-800">
-              {response.domain_recommendations.map(rec => (
-                <DomainCard key={rec.recommendation_id} rec={rec} />
+        <div className="grid gap-5 p-5 xl:grid-cols-[1fr_0.9fr]">
+          <div>
+            <p className="label">Authoritative recommendation</p>
+            <div className="mt-2 whitespace-pre-wrap rounded border border-slate-200 bg-slate-50 p-4 text-sm leading-relaxed text-slate-800">
+              {response.recommendation}
+            </div>
+          </div>
+          <div>
+            <p className="label">Domain assessments</p>
+            <div className="mt-2 space-y-2">
+              {response.domain_recommendations.map((rec) => (
+                <div key={rec.recommendation_id} className="rounded border border-slate-200 p-3">
+                  <div className="mb-2 flex items-center justify-between gap-3">
+                    <span className="font-mono text-xs font-semibold uppercase text-slate-700">{rec.domain}</span>
+                    <span className="text-xs text-slate-500">{rec.evidence.lowest_class} / {rec.blast_radius}</span>
+                  </div>
+                  <ConfidenceBar confidence={rec.confidence_score} />
+                  <p className="mt-2 line-clamp-3 text-sm text-slate-600">{rec.recommendation}</p>
+                </div>
               ))}
             </div>
-          )}
+          </div>
         </div>
-      )}
+      </section>
 
-      {/* CAB payload */}
+      <section className="panel">
+        <div className="panel-header">
+          <p className="label">Governance evaluation</p>
+          <h3 className="text-base font-semibold text-slate-950">Rule-by-rule control result</h3>
+        </div>
+        <div className="p-4">
+          <GoverningRuleTable evaluations={response.governance.rule_evaluations} />
+        </div>
+      </section>
+
       {response.cab_integration_payload && (
-        <div className="bg-[#151820] border border-slate-800 rounded-xl p-5">
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">
-            CAB Integration Payload
-          </p>
-          <pre className="text-xs text-slate-400 overflow-x-auto scrollbar-thin">
+        <section className="panel">
+          <div className="panel-header">
+            <p className="label">CAB integration</p>
+            <h3 className="text-base font-semibold text-slate-950">Change advisory payload</h3>
+          </div>
+          <pre className="max-h-96 overflow-auto p-4 text-xs text-slate-700 scrollbar-thin">
             {JSON.stringify(response.cab_integration_payload, null, 2)}
           </pre>
-        </div>
+        </section>
       )}
     </div>
   );
@@ -259,143 +158,215 @@ function ResultPanel({ response }: { response: OrchestrationResponse }) {
 
 export function RequestPage() {
   const [intent, setIntent] = useState('');
-  const [crId, setCrId]     = useState('');
-  const [env, setEnv]       = useState('production');
-  const [mw, setMw]         = useState('');
-  const [d2, setD2]         = useState('');
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [changeRequestId, setChangeRequestId] = useState('');
+  const [environment, setEnvironment] = useState(() =>
+    getStored('eaap_settings_defaultEnvironment', 'production'),
+  );
+  const [urgency, setUrgency] = useState<'Low' | 'Medium' | 'High'>(() =>
+    getStored('eaap_settings_defaultUrgency', 'Medium') as 'Low' | 'Medium' | 'High',
+  );
+  const [maintenanceWindow, setMaintenanceWindow] = useState('');
+  const [owner, setOwner] = useState('platform-operations-team');
+  const [selectedDomains, setSelectedDomains] = useState<DomainType[]>([]);
+  const [advancedOpen, setAdvancedOpen] = useState(true);
 
   const mutation = useMutation<OrchestrationResponse, Error, OrchestrationRequest>({
     mutationFn: (request) => submitRequest(request),
   });
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  function toggleDomain(domain: DomainType) {
+    setSelectedDomains((current) =>
+      current.includes(domain) ? current.filter((item) => item !== domain) : [...current, domain],
+    );
+  }
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
     mutation.mutate({
-      submitted_by: localStorage.getItem('eaap_user') ?? 'operator@enterprise.com',
-      tenant_id: localStorage.getItem('eaap_tenant') ?? 'tenant-default',
-      intent,
+      submitted_by: getStored('eaap_user', 'operator@enterprise.com'),
+      tenant_id: getStored('eaap_tenant', 'tenant-default'),
+      intent: intent.trim(),
+      urgency,
       context: {
-        environment: env,
-        ...(mw && { maintenance_window: mw }),
-        ...(d2 && { accountability_d2_owner: d2 }),
+        environment,
+        accountability_d2_owner: owner,
+        ...(maintenanceWindow ? { maintenance_window: maintenanceWindow } : {}),
       },
-      ...(crId && { change_request_id: crId }),
+      ...(selectedDomains.length ? { requested_domains: selectedDomains } : {}),
+      ...(changeRequestId ? { change_request_id: changeRequestId } : {}),
     });
   }
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-5">
-      <div>
-        <h1 className="text-xl font-semibold text-white">New Orchestration Request</h1>
-        <p className="text-sm text-slate-500 mt-0.5">
-          Describe your intent — the pipeline will classify, delegate, and govern automatically.
-        </p>
+    <div className="mx-auto grid max-w-7xl gap-5 xl:grid-cols-[420px_1fr]">
+      <div className="space-y-5">
+        <form onSubmit={handleSubmit} className="panel">
+          <div className="panel-header">
+            <p className="label">Intake</p>
+            <h2 className="text-base font-semibold text-slate-950">Submit governed automation intent</h2>
+          </div>
+          <div className="space-y-4 p-4">
+            <label className="block">
+              <span className="label">Intent</span>
+              <textarea
+                className="textarea-field mt-2 min-h-36 resize-y"
+                value={intent}
+                onChange={(event) => setIntent(event.target.value)}
+                placeholder="Assess impact and approval requirements for adding three Nutanix nodes to CLUSTER-HQ-01 during the Saturday maintenance window."
+                required
+              />
+            </label>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              <label className="block">
+                <span className="label">Environment</span>
+                <select className="field mt-2" value={environment} onChange={(event) => setEnvironment(event.target.value)}>
+                  <option value="production">Production</option>
+                  <option value="staging">Staging</option>
+                  <option value="development">Development</option>
+                  <option value="lab">Lab</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="label">Urgency</span>
+                <select className="field mt-2" value={urgency} onChange={(event) => setUrgency(event.target.value as 'Low' | 'Medium' | 'High')}>
+                  <option value="Low">Low</option>
+                  <option value="Medium">Medium</option>
+                  <option value="High">High</option>
+                </select>
+              </label>
+            </div>
+
+            <label className="block">
+              <span className="label">Change request</span>
+              <input
+                className="field mt-2"
+                value={changeRequestId}
+                onChange={(event) => setChangeRequestId(event.target.value)}
+                placeholder="CHG0012345"
+              />
+            </label>
+
+            <button
+              type="button"
+              className="flex w-full items-center justify-between rounded border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              onClick={() => setAdvancedOpen((value) => !value)}
+            >
+              Advanced context
+              <ChevronDown className={clsx('h-4 w-4 transition-transform', advancedOpen && 'rotate-180')} />
+            </button>
+
+            {advancedOpen && (
+              <div className="space-y-4 rounded border border-slate-200 bg-slate-50 p-3">
+                <label className="block">
+                  <span className="label">D2 accountability owner</span>
+                  <input className="field mt-2" value={owner} onChange={(event) => setOwner(event.target.value)} />
+                </label>
+                <label className="block">
+                  <span className="label">Maintenance window</span>
+                  <input
+                    className="field mt-2"
+                    value={maintenanceWindow}
+                    onChange={(event) => setMaintenanceWindow(event.target.value)}
+                    placeholder="Saturday 02:00-06:00 UTC"
+                  />
+                </label>
+                <div>
+                  <span className="label">Domain routing</span>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {DOMAINS.map((domain) => (
+                      <button
+                        key={domain}
+                        type="button"
+                        onClick={() => toggleDomain(domain)}
+                        className={clsx(
+                          'rounded border px-2 py-1.5 text-left text-xs font-semibold capitalize',
+                          selectedDomains.includes(domain)
+                            ? 'border-cyan-500 bg-cyan-50 text-cyan-800'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50',
+                        )}
+                      >
+                        {domain}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <button className="primary-button w-full" disabled={mutation.isPending || !intent.trim()} type="submit">
+              {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              {mutation.isPending ? 'Evaluating request' : 'Run governance pipeline'}
+            </button>
+          </div>
+        </form>
+
+        <section className="panel p-4">
+          <div className="flex gap-3">
+            <ClipboardCheck className="mt-1 h-5 w-5 shrink-0 text-cyan-700" />
+            <div>
+              <h3 className="text-sm font-semibold text-slate-950">Submission checklist</h3>
+              <ul className="mt-3 space-y-2 text-sm text-slate-600">
+                <li className="flex gap-2"><CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-600" /> State the operational outcome, not only the tool action.</li>
+                <li className="flex gap-2"><CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-600" /> Include environment, blast radius hints, and maintenance window.</li>
+                <li className="flex gap-2"><CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-600" /> Add D2 accountability owner for GR-011 readiness.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
       </div>
 
-      {/* Form */}
-      <form onSubmit={handleSubmit} className="bg-[#151820] border border-slate-800 rounded-xl p-5 space-y-4">
-        <div>
-          <label className="block text-xs font-medium text-slate-400 mb-2">Intent *</label>
-          <textarea
-            className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-slate-200 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 resize-none"
-            rows={4}
-            placeholder="e.g. Assess impact of expanding Nutanix cluster storage by adding 3 new nodes to cluster CLUSTER-HQ-01"
-            value={intent}
-            onChange={e => setIntent(e.target.value)}
-            required
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-medium text-slate-400 mb-2">Environment</label>
-            <select
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500"
-              value={env} onChange={e => setEnv(e.target.value)}
-            >
-              <option value="production">Production</option>
-              <option value="staging">Staging</option>
-              <option value="development">Development</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-400 mb-2">Change Request ID</label>
-            <input
-              type="text"
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-slate-200 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-blue-500"
-              placeholder="CHG0012345"
-              value={crId} onChange={e => setCrId(e.target.value)}
-            />
-          </div>
-        </div>
-
-        {/* Advanced */}
-        <button
-          type="button"
-          className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-300 transition-colors"
-          onClick={() => setShowAdvanced(a => !a)}
-        >
-          {showAdvanced ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          Advanced context
-        </button>
-
-        {showAdvanced && (
-          <div className="grid grid-cols-2 gap-4 pt-1">
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-2">
-                Maintenance Window
-              </label>
-              <input
-                type="text"
-                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-slate-200 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                placeholder="Saturday 02:00–06:00 UTC"
-                value={mw} onChange={e => setMw(e.target.value)}
-              />
+      <div className="space-y-5">
+        {mutation.isPending && (
+          <section className="panel p-5">
+            <div className="flex items-center gap-3">
+              <Loader2 className="h-5 w-5 animate-spin text-cyan-700" />
+              <div>
+                <h2 className="text-base font-semibold text-slate-950">Pipeline running</h2>
+                <p className="text-sm text-slate-500">Classifying intent, collecting domain evidence, and evaluating all governing rules.</p>
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-2">
-                D2 Accountability Owner <span className="text-slate-600">(GR-011)</span>
-              </label>
-              <input
-                type="text"
-                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-slate-200 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                placeholder="platform-operations-team"
-                value={d2} onChange={e => setD2(e.target.value)}
-              />
+            <div className="mt-5 grid gap-3 md:grid-cols-4">
+              {['Classify', 'Delegate', 'Govern', 'Synthesize'].map((step) => (
+                <div key={step} className="rounded border border-cyan-100 bg-cyan-50 p-3 text-sm font-semibold text-cyan-900">
+                  {step}
+                </div>
+              ))}
             </div>
-          </div>
+          </section>
         )}
 
-        <button
-          type="submit"
-          disabled={mutation.isPending || !intent.trim()}
-          className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-semibold py-2.5 rounded-lg transition-colors"
-        >
-          {mutation.isPending ? (
-            <><Loader2 className="w-4 h-4 animate-spin" /> Running pipeline…</>
-          ) : (
-            <><Send className="w-4 h-4" /> Submit to EAAP Pipeline</>
-          )}
-        </button>
-      </form>
+        {mutation.isError && (
+          <section className="panel border-rose-200 bg-rose-50 p-4 text-rose-800">
+            <div className="flex gap-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div>
+                <h2 className="text-sm font-semibold">Request failed</h2>
+                <p className="mt-1 text-sm">{mutation.error.message}</p>
+              </div>
+            </div>
+          </section>
+        )}
 
-      {/* Pipeline animation */}
-      {mutation.isPending && <PipelineAnimation active />}
-
-      {/* Error */}
-      {mutation.isError && (
-        <div className="flex items-start gap-3 bg-red-500/5 border border-red-500/20 rounded-xl p-4">
-          <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-          <div>
-            <p className="text-sm font-semibold text-red-400">Request failed</p>
-            <p className="text-sm text-red-300/70 mt-0.5">{mutation.error.message}</p>
-          </div>
-        </div>
-      )}
-
-      {/* Result */}
-      {mutation.data && <ResultPanel response={mutation.data} />}
+        {mutation.data ? (
+          <ResultPanel response={mutation.data} />
+        ) : !mutation.isPending && (
+          <section className="panel grid min-h-[540px] place-items-center p-10 text-center">
+            <div className="max-w-md">
+              <ShieldCheck className="mx-auto h-12 w-12 text-slate-300" />
+              <h2 className="mt-4 text-lg font-semibold text-slate-950">Governance result appears here</h2>
+              <p className="mt-2 text-sm leading-relaxed text-slate-500">
+                Submit an orchestration request to receive the authoritative recommendation, confidence route,
+                rule evaluation, and CAB payload.
+              </p>
+              <div className="mt-5 inline-flex items-center gap-2 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
+                <FileText className="h-4 w-4" />
+                No draft execution token is issued until governance permits it.
+              </div>
+            </div>
+          </section>
+        )}
+      </div>
     </div>
   );
 }

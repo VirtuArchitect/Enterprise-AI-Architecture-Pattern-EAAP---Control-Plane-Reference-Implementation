@@ -6,10 +6,17 @@ namespace: eaap
 resources:
   - namespace.yaml
   - configmap.yaml
+  - secret.example.yaml
+  - stateful-services.yaml
   - orchestrator-deployment.yaml
   - governance-deployment.yaml
+  - application-services.yaml
+  - observability.yaml
+  - networkpolicy.yaml
 
-commonLabels:
-  app.kubernetes.io/managed-by: kustomize
-  app.kubernetes.io/part-of: eaap-control-plane
-  eaap.io/framework-version: "1.0.0"
+labels:
+  - includeSelectors: true
+    pairs:
+      app.kubernetes.io/managed-by: kustomize
+      app.kubernetes.io/part-of: eaap-control-plane
+      eaap.io/framework-version: "1.0.0"

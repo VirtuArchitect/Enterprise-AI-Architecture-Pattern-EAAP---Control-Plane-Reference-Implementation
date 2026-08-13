@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
     "eaap-shared",
     "fastapi>=0.111",
+    "prometheus-fastapi-instrumentator>=7.0",
     "uvicorn[standard]>=0.29",
 ]
 

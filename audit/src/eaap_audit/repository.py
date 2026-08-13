@@ -47,7 +47,7 @@ class AuditRepository:
                     previous_event_hash, event_hash
                 ) VALUES (
                     :event_id, :event_type, :correlation_id, :occurred_at,
-                    :actor, :tenant_id, :domain, :payload,
+                    :actor, :tenant_id, :domain, CAST(:payload AS jsonb),
                     :governing_rules_evaluated, :verdict,
                     :previous_event_hash, :event_hash
                 )

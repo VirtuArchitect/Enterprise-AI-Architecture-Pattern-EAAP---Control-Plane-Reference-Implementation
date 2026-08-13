@@ -36,7 +36,6 @@ roles:
     inherits: [approver-tier2]
     permissions:
       - approval:request:decide:tier3
-      - execution:token:revoke
 
   domain-agent:
     description: "Internal service role for domain agents"
@@ -69,7 +68,6 @@ roles:
       - agent:registry:manage
       - policy:rule:manage
       - platform:config:manage
-      - execution:token:revoke
       - audit:event:read:all
 
   security-admin:
@@ -77,7 +75,6 @@ roles:
     accountability_domain: D2
     permissions:
       - rbac:role:assign
-      - execution:token:revoke:all
       - vault:secret:manage
       - audit:chain:verify
 
@@ -140,17 +137,6 @@ permissions:
     action: POST
     resource: /v1/execute/
     requires_valid_token: true
-
-  "execution:token:revoke":
-    service: execution-gateway
-    action: POST
-    resource: /v1/execute/tokens/{token_id}/revoke
-    constraint: token.target_domain IN jwt.domains
-
-  "execution:token:revoke:all":
-    service: execution-gateway
-    action: POST
-    resource: /v1/execute/tokens/{token_id}/revoke
 
   "audit:event:read:all":
     service: audit

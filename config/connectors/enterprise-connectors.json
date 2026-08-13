@@ -1,0 +1,41 @@
+{
+  "version": "1.0.0",
+  "connectors": [
+    {
+      "domain": "nutanix",
+      "connector_id": "nutanix-prism-readiness",
+      "owner_team": "platform-ops",
+      "read_only_actions": ["read", "validate", "report"],
+      "mutating_actions": ["execute"],
+      "rollback_required_actions": ["execute"],
+      "dry_run_required_for_mutation": true,
+      "external_change_id_required": true,
+      "evidence_required": true,
+      "notes": "Initial contract for Prism-backed cluster validation and governed change execution."
+    },
+    {
+      "domain": "vmware",
+      "connector_id": "vmware-vcenter-readiness",
+      "owner_team": "virtualization-ops",
+      "read_only_actions": ["read", "validate", "report"],
+      "mutating_actions": ["execute"],
+      "rollback_required_actions": ["execute"],
+      "dry_run_required_for_mutation": true,
+      "external_change_id_required": true,
+      "evidence_required": true,
+      "notes": "Initial contract for vCenter-backed discovery and governed execution."
+    },
+    {
+      "domain": "kubernetes",
+      "connector_id": "kubernetes-api-readiness",
+      "owner_team": "platform-engineering",
+      "read_only_actions": ["read", "validate", "report"],
+      "mutating_actions": ["execute"],
+      "rollback_required_actions": ["execute"],
+      "dry_run_required_for_mutation": true,
+      "external_change_id_required": true,
+      "evidence_required": true,
+      "notes": "Initial contract for cluster discovery, dry-run apply, and governed mutation."
+    }
+  ]
+}

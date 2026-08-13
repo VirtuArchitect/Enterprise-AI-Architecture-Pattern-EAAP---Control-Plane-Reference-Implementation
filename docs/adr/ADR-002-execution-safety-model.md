@@ -67,4 +67,8 @@ The `allowed_actions` list on every token is explicit. Any action not in that li
 - `ExecutionToken` is a Pydantic model with all validation fields
 - `TokenValidator` enforces all checks in `execution-gateway/src/eaap_gateway/token_validator.py`
 - Idempotency keys are stored in-memory in Phase 1; PostgreSQL in Phase 2
-- Token revocation requires an explicit revoke call to the gateway API
+- Token hold is operational today: do not submit the issued `token_id` to the
+  gateway after approval if conditions change.
+- `POST /v1/execute/tokens/{token_id}/revoke` is not implemented in the current
+  reference gateway and must not be documented as an active operational control
+  until the endpoint, RBAC permission, and tests are added.

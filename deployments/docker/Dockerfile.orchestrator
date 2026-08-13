@@ -9,6 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Install shared library first
 COPY shared/src ./shared/src
 COPY shared/pyproject.toml ./shared/pyproject.toml
+COPY config ./config
 RUN pip install --no-cache-dir -e ./shared
 
 # Install governance (needed for inline Phase 1 evaluation)
@@ -16,10 +17,14 @@ COPY governance/src ./governance/src
 COPY governance/pyproject.toml ./governance/pyproject.toml
 RUN pip install --no-cache-dir -e ./governance
 
-# Install domain agents used by the default registry
-COPY agents/src ./agents/src
-COPY agents/pyproject.toml ./agents/pyproject.toml
-RUN pip install --no-cache-dir -e ./agents
+# Install policy and audit helpers used by orchestrator integration wiring
+COPY policy-engine/src ./policy-engine/src
+COPY policy-engine/pyproject.toml ./policy-engine/pyproject.toml
+RUN pip install --no-cache-dir -e ./policy-engine
+
+COPY audit/src ./audit/src
+COPY audit/pyproject.toml ./audit/pyproject.toml
+RUN pip install --no-cache-dir -e ./audit
 
 # Install orchestrator
 COPY orchestrator/src ./orchestrator/src

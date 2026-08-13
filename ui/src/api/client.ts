@@ -7,25 +7,35 @@ import axios from 'axios';
 import type {
   ApprovalRequest,
   AuditEvent,
-  ExecutionToken,
+  OrchestrationHistoryItem,
   OrchestrationRequest,
   OrchestrationResponse,
-  RollbackPlan,
+  RuntimeSettingsResponse,
 } from '../types/eaap';
 
-const ORCHESTRATOR_URL = import.meta.env.VITE_ORCHESTRATOR_URL ?? 'http://localhost:8000';
-const AUDIT_URL = import.meta.env.VITE_AUDIT_URL ?? 'http://localhost:8003';
-const APPROVAL_URL = import.meta.env.VITE_APPROVAL_URL ?? 'http://localhost:8004';
+const ORCHESTRATOR_URL = import.meta.env.VITE_ORCHESTRATOR_URL ?? '/api/orchestrate';
+const GOVERNANCE_URL = import.meta.env.VITE_GOVERNANCE_URL ?? '/api/governance';
+const GATEWAY_URL = import.meta.env.VITE_GATEWAY_URL ?? '/api/gateway';
+const AUDIT_URL = import.meta.env.VITE_AUDIT_URL ?? '/api/audit';
+const APPROVAL_URL = import.meta.env.VITE_APPROVAL_URL ?? '/api/approval';
 
 const orchestrator = axios.create({ baseURL: ORCHESTRATOR_URL });
+const governance = axios.create({ baseURL: GOVERNANCE_URL });
+const gateway = axios.create({ baseURL: GATEWAY_URL });
 const audit = axios.create({ baseURL: AUDIT_URL });
 const approval = axios.create({ baseURL: APPROVAL_URL });
 
 /** Inject JWT token from localStorage into all requests */
-[orchestrator, audit, approval].forEach((client) => {
+[orchestrator, governance, gateway, audit, approval].forEach((client) => {
   client.interceptors.request.use((config) => {
     const token = localStorage.getItem('eaap_jwt');
     if (token) config.headers.Authorization = `Bearer ${token}`;
+    const user = localStorage.getItem('eaap_user') ?? 'operator@enterprise.com';
+    const tenant = localStorage.getItem('eaap_tenant') ?? 'tenant-default';
+    const roles = localStorage.getItem('eaap_roles') ?? 'orchestrator-user';
+    config.headers['X-EAAP-User'] = user;
+    config.headers['X-EAAP-Tenant'] = tenant;
+    config.headers['X-EAAP-Roles'] = roles;
     return config;
   });
 });
@@ -47,15 +57,92 @@ export async function submitRequest(
 
 export async function getOrchestrationResult(
   correlationId: string,
+  tenantId?: string,
 ): Promise<OrchestrationResponse> {
+  const params = tenantId ? { tenant_id: tenantId } : {};
   const { data } = await orchestrator.get<OrchestrationResponse>(
     `/v1/orchestrate/${correlationId}`,
+    { params },
   );
   return data;
 }
 
-export async function getOrchestratorHealth(): Promise<{ status: string; version?: string }> {
+export async function searchOrchestrationHistory(params: {
+  tenant_id: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<OrchestrationHistoryItem[]> {
+  const { data } = await orchestrator.get<OrchestrationHistoryItem[]>(
+    '/v1/orchestrate',
+    { params },
+  );
+  return data;
+}
+
+export async function getOrchestratorHealth(): Promise<{
+  service?: string;
+  status: string;
+  version?: string;
+  eaap_framework_version?: string;
+  eaap_trust_boundary_model?: string;
+}> {
   const { data } = await orchestrator.get('/health');
+  return data;
+}
+
+export type ServiceHealthName = 'orchestrator' | 'governance' | 'gateway' | 'audit';
+
+export interface ServiceHealth {
+  service?: string;
+  status: 'healthy' | 'unhealthy' | 'unknown' | string;
+  version?: string;
+  error?: string;
+}
+
+const healthClients: Record<ServiceHealthName, typeof orchestrator> = {
+  orchestrator,
+  governance,
+  gateway,
+  audit,
+};
+
+export async function getPlatformHealth(): Promise<Record<ServiceHealthName, ServiceHealth>> {
+  const entries = await Promise.all(
+    (Object.entries(healthClients) as [ServiceHealthName, typeof orchestrator][]).map(
+      async ([name, client]) => {
+        try {
+          const { data } = await client.get<ServiceHealth>('/health');
+          return [name, data] as const;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Health probe failed';
+          return [name, { status: 'unknown', error: message }] as const;
+        }
+      },
+    ),
+  );
+
+  return Object.fromEntries(entries) as Record<ServiceHealthName, ServiceHealth>;
+}
+
+export async function getRuntimeSettings(): Promise<RuntimeSettingsResponse> {
+  const { data } = await orchestrator.get<RuntimeSettingsResponse>('/v1/settings/runtime');
+  return data;
+}
+
+export async function updateIntegrationSettings(
+  integrationId: string,
+  values: Record<string, string>,
+): Promise<{ integration_id: string; saved_keys: string[]; message: string }> {
+  const { data } = await orchestrator.put(`/v1/settings/integrations/${integrationId}`, { values });
+  return data;
+}
+
+export async function updateSectionSettings(
+  sectionId: string,
+  values: Record<string, string>,
+): Promise<{ section_id: string; saved_keys: string[]; message: string }> {
+  const { data } = await orchestrator.put(`/v1/settings/sections/${sectionId}`, { values });
   return data;
 }
 
@@ -92,8 +179,14 @@ export async function verifyChain(
 
 // ── Approval Workflow ─────────────────────────────────────────────────────
 
-export async function getPendingApprovals(tier?: string): Promise<ApprovalRequest[]> {
-  const params = tier ? { tier } : {};
+export async function getPendingApprovals(
+  tenantId?: string,
+  tier?: string,
+): Promise<ApprovalRequest[]> {
+  const params = {
+    ...(tenantId ? { tenant_id: tenantId } : {}),
+    ...(tier ? { tier } : {}),
+  };
   const { data } = await approval.get<ApprovalRequest[]>('/v1/approvals/', { params });
   return data;
 }
@@ -107,15 +200,6 @@ export async function submitApprovalDecision(
   const { data } = await approval.post<ApprovalRequest>(
     `/v1/approvals/${approvalId}/decide`,
     { approval_id: approvalId, decided_by: decidedBy, decision, notes },
-  );
-  return data;
-}
-
-export async function issueExecutionToken(
-  approvalId: string,
-): Promise<{ token: ExecutionToken; rollback_plan: RollbackPlan }> {
-  const { data } = await approval.post<{ token: ExecutionToken; rollback_plan: RollbackPlan }>(
-    `/v1/approvals/${approvalId}/issue-execution-token`,
   );
   return data;
 }

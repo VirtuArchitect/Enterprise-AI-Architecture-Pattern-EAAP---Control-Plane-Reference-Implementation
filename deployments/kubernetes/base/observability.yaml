@@ -1,0 +1,96 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: eaap-prometheus-config
+  namespace: eaap
+data:
+  alerts.yml: |
+    groups:
+      - name: eaap-control-plane-slo
+        rules:
+          - alert: EAAPServiceDown
+            expr: up{job="eaap-services"} == 0
+            for: 2m
+            labels:
+              severity: critical
+            annotations:
+              summary: "EAAP service is down"
+              description: "{{ $labels.instance }} has not scraped successfully for more than 2 minutes."
+          - alert: EAAPHighServerErrorRate
+            expr: |
+              sum by (instance) (rate(http_requests_total{status=~"5..",job="eaap-services"}[5m]))
+              /
+              clamp_min(sum by (instance) (rate(http_requests_total{job="eaap-services"}[5m])), 0.001)
+              > 0.02
+            for: 10m
+            labels:
+              severity: warning
+            annotations:
+              summary: "EAAP service 5xx rate above 2%"
+              description: "{{ $labels.instance }} is breaching the Phase 5 API error budget."
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+      external_labels:
+        platform: eaap-control-plane
+    rule_files:
+      - /etc/prometheus/alerts.yml
+    scrape_configs:
+      - job_name: eaap-services
+        metrics_path: /metrics
+        static_configs:
+          - targets:
+              - eaap-orchestrator:8000
+              - eaap-governance:8001
+              - eaap-execution-gateway:8002
+              - eaap-audit:8003
+              - eaap-approval-workflow:8004
+              - eaap-policy-engine:8005
+              - eaap-evidence-engine:8006
+              - eaap-agents:8010
+      - job_name: nats
+        metrics_path: /metrics
+        static_configs:
+          - targets: ["eaap-nats:8222"]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: eaap-prometheus
+  namespace: eaap
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: eaap-prometheus
+  template:
+    metadata:
+      labels:
+        app: eaap-prometheus
+    spec:
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v2.52.0
+          args: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus"]
+          ports:
+            - containerPort: 9090
+          volumeMounts:
+            - name: prometheus-config
+              mountPath: /etc/prometheus
+      volumes:
+        - name: prometheus-config
+          configMap:
+            name: eaap-prometheus-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: eaap-prometheus
+  namespace: eaap
+spec:
+  selector:
+    app: eaap-prometheus
+  ports:
+    - port: 9090
+      targetPort: 9090

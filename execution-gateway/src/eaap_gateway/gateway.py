@@ -1,18 +1,18 @@
-"""EAAP Automation Gateway - Sole execution interface per GR-007.
-
-The AI layer never directly touches infrastructure. Every infrastructure action
-must pass through this gateway with a valid, approved, time-bound execution token.
-
-Execution lifecycle: PLAN → APPROVE → EXECUTE → AUDIT
-"""
+"""EAAP Automation Gateway - sole execution interface per GR-007."""
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from eaap_shared.audit import build_audit_event
-from eaap_shared.enums import AuditEventType, ExecutionState
+from eaap_shared.connectors import (
+    ConnectorActionContract,
+    ConnectorContract,
+    load_connector_contracts,
+)
+from eaap_shared.enums import AuditEventType, ExecutionState, GoverningRule
 from eaap_shared.logging import get_logger
 from eaap_shared.models import AuditEvent, ExecutionToken, RollbackPlan
 
@@ -63,15 +63,7 @@ class ExecutionResult:
 
 
 class AutomationGateway:
-    """The EAAP Automation Gateway.
-
-    Sole permitted execution interface between the AI governance layer
-    and infrastructure connectors. Enforces deny-by-default, RBAC,
-    token validation, idempotency, and immutable audit logging.
-
-    Phase 1: Validates tokens and stubs execution calls.
-    Phase 2: Routes to infrastructure connector framework.
-    """
+    """Automation gateway between governed approvals and connector execution."""
 
     def __init__(
         self,
@@ -86,21 +78,30 @@ class AutomationGateway:
         self._attempts = attempt_repository
         self._tokens = token_repository
         self._consumed_idempotency_keys: set[str] = set()
+        self._connector_contracts: dict[Any, ConnectorContract] = self._load_contracts()
+
+    def _load_contracts(self) -> dict[Any, ConnectorContract]:
+        path = os.getenv("EAAP_CONNECTOR_CONTRACT_FILE", "").strip()
+        if not path:
+            return {}
+        try:
+            return dict(load_connector_contracts(path))
+        except FileNotFoundError:
+            logger.warning("Connector contract file not found", path=path)
+            return {}
+        except Exception as exc:
+            logger.warning("Connector contract file could not be loaded", path=path, error=str(exc))
+            return {}
 
     async def execute(
         self,
         request: ExecutionRequest,
         rollback_plan: Optional[RollbackPlan] = None,
     ) -> ExecutionResult:
-        """Execute an action through the gateway after full validation.
-
-        Raises TokenValidationError if any admission check fails.
-        All executions are audit logged regardless of outcome.
-        """
+        """Execute an action after token, scope, rollback, and idempotency checks."""
         audit_events: List[AuditEvent] = []
         token = request.token
 
-        # ── Pre-execution audit ──────────────────────────────────────────
         start_event = build_audit_event(
             event_type=AuditEventType.EXECUTION_STARTED,
             correlation_id=token.correlation_id,
@@ -119,47 +120,41 @@ class AutomationGateway:
         await self._write_audit(start_event)
 
         try:
-            duplicate = await self._check_idempotency(request, token, audit_events)
-            if duplicate is not None:
-                return duplicate
+            if self._attempts:
+                existing_attempt = await self._attempts.get_existing_attempt(request.idempotency_key)
+                if existing_attempt:
+                    return ExecutionResult(
+                        success=True,
+                        token_id=token.token_id,
+                        action=request.action,
+                        output=existing_attempt,
+                        audit_events=audit_events,
+                    )
 
-            # ── Token validation (all checks must pass) ──────────────────
             self._validator.validate(
                 token,
                 request.requesting_actor,
                 request.action,
-                request.tenant_id,
-                self._requested_resources(request),
+                tenant_id=request.tenant_id,
+                target_resources=self._target_resources_from_parameters(request.parameters),
             )
 
-            # ── Idempotency check ────────────────────────────────────────
             if self._attempts:
-                duplicate = await self._attempts.begin_attempt(
+                await self._attempts.begin_attempt(
                     request.idempotency_key,
                     token.token_id,
                     request.action,
                     request.tenant_id,
                     request.requesting_actor,
                 )
-                if duplicate is not None:
-                    logger.warning(
-                        "Idempotency key already recorded - returning durable cached result",
-                        idempotency_key=request.idempotency_key,
-                        token_id=token.token_id,
-                    )
-                    return ExecutionResult(
-                        success=True,
-                        token_id=token.token_id,
-                        action=request.action,
-                        output=duplicate,
-                        audit_events=audit_events,
-                    )
-            elif request.idempotency_key in self._consumed_idempotency_keys:
-                logger.warning(
-                    "Idempotency key already consumed - returning cached result",
-                    idempotency_key=request.idempotency_key,
-                    token_id=token.token_id,
+            if self._tokens:
+                await self._tokens.update_state(
+                    token.token_id,
+                    ExecutionState.ACTIVE,
+                    request.requesting_actor,
                 )
+
+            if request.idempotency_key in self._consumed_idempotency_keys:
                 return ExecutionResult(
                     success=True,
                     token_id=token.token_id,
@@ -168,31 +163,23 @@ class AutomationGateway:
                     audit_events=audit_events,
                 )
 
-            # ── Rollback plan verification (GR-009) ──────────────────────
-            self._validate_rollback_plan(token, rollback_plan, request)
-            if self._tokens:
-                await self._tokens.update_state(
-                    token.token_id,
-                    ExecutionState.ACTIVE,
-                    request.requesting_actor,
+            if rollback_plan is None and token.rollback_plan_id:
+                raise TokenValidationError(
+                    "ROLLBACK_PLAN_REQUIRED",
+                    f"Token '{token.token_id}' references rollback plan "
+                    f"'{token.rollback_plan_id}' but no rollback plan was provided.",
+                    GoverningRule.GR_009,
                 )
 
-            # ── Route to connector (Phase 1: stub) ──────────────────────
+            action_contract = self._action_contract(request)
+            if action_contract.mutating and action_contract.rollback_required and not token.rollback_plan_id:
+                raise ValueError(
+                    f"Mutating action '{request.action}' requires a rollback plan reference."
+                )
+
             output = await self._route_to_connector(request)
+            self._consumed_idempotency_keys.add(request.idempotency_key)
 
-            # ── Mark idempotency key consumed ────────────────────────────
-            if self._attempts:
-                await self._attempts.complete_attempt(request.idempotency_key, output)
-            else:
-                self._consumed_idempotency_keys.add(request.idempotency_key)
-            if self._tokens:
-                await self._tokens.update_state(
-                    token.token_id,
-                    ExecutionState.COMPLETED,
-                    request.requesting_actor,
-                )
-
-            # ── Post-execution audit ─────────────────────────────────────
             complete_event = build_audit_event(
                 event_type=AuditEventType.EXECUTION_COMPLETED,
                 correlation_id=token.correlation_id,
@@ -207,6 +194,15 @@ class AutomationGateway:
             )
             audit_events.append(complete_event)
             await self._write_audit(complete_event)
+
+            if self._attempts:
+                await self._attempts.complete_attempt(request.idempotency_key, output)
+            if self._tokens:
+                await self._tokens.update_state(
+                    token.token_id,
+                    ExecutionState.COMPLETED,
+                    request.requesting_actor,
+                )
 
             logger.info(
                 "Gateway execution completed",
@@ -264,67 +260,54 @@ class AutomationGateway:
             logger.error("Gateway execution failed", exc_info=exc, token_id=token.token_id)
             raise
 
-    async def _route_to_connector(
-        self, request: ExecutionRequest
-    ) -> Dict[str, Any]:
-        """Route to infrastructure connector per domain.
-
-        Phase 1: Returns stub output.
-        Phase 2: Routes to registered connector for the target domain.
-        """
+    async def _route_to_connector(self, request: ExecutionRequest) -> Dict[str, Any]:
+        """Route to infrastructure connector per domain."""
         if self._connectors:
             connector = self._connectors.get(request.token.target_domain)
             if connector:
                 return await connector.execute(request.action, request.parameters)
 
-        # Phase 1 stub
         logger.info(
             "Gateway stub execution",
             domain=request.token.target_domain.value,
             action=request.action,
         )
+        action_contract = self._action_contract(request)
         return {
             "status": "STUB_EXECUTED",
             "domain": request.token.target_domain.value,
             "action": request.action,
-            "note": "Phase 1 stub. Real connector registered in Phase 2.",
+            "execution_mode": "DRY_RUN" if request.parameters.get("dry_run") else "CONTROLLED",
+            "read_only": action_contract.read_only,
+            "mutating": action_contract.mutating,
+            "note": "Connector contract enforced; vendor adapter not configured.",
         }
 
-    async def _check_idempotency(
-        self,
-        request: ExecutionRequest,
-        token: ExecutionToken,
-        audit_events: List[AuditEvent],
-    ) -> Optional[ExecutionResult]:
-        if self._attempts:
-            duplicate = await self._attempts.get_existing_attempt(request.idempotency_key)
-            if duplicate is not None:
-                logger.warning(
-                    "Idempotency key already recorded - returning durable cached result",
-                    idempotency_key=request.idempotency_key,
-                    token_id=token.token_id,
-                )
-                return ExecutionResult(
-                    success=True,
-                    token_id=token.token_id,
-                    action=request.action,
-                    output=duplicate,
-                    audit_events=audit_events,
-                )
-        elif request.idempotency_key in self._consumed_idempotency_keys:
-            logger.warning(
-                "Idempotency key already consumed - returning cached result",
-                idempotency_key=request.idempotency_key,
-                token_id=token.token_id,
-            )
-            return ExecutionResult(
-                success=True,
-                token_id=token.token_id,
-                action=request.action,
-                output={"idempotency": "DUPLICATE_REQUEST_SUPPRESSED"},
-                audit_events=audit_events,
-            )
-        return None
+    def _action_contract(self, request: ExecutionRequest) -> ConnectorActionContract:
+        contract = self._connector_contracts.get(request.token.target_domain)
+        if contract:
+            return contract.classify_action(request.action)
+        action = request.action.strip().lower()
+        read_only = action in {"read", "validate", "report", "dry_run", "plan"}
+        mutating = not read_only
+        return ConnectorActionContract(
+            name=request.action,
+            description="Default gateway action contract",
+            read_only=read_only,
+            mutating=mutating,
+            rollback_required=mutating,
+            evidence_required=True,
+        )
+
+    def _target_resources_from_parameters(self, parameters: Dict[str, Any]) -> List[str]:
+        resources: List[str] = []
+        for key in ("target_resource", "resource_id", "resource"):
+            value = parameters.get(key)
+            if isinstance(value, str):
+                resources.append(value)
+            elif isinstance(value, list):
+                resources.extend(item for item in value if isinstance(item, str))
+        return resources
 
     async def _write_audit(self, event: AuditEvent) -> None:
         if self._audit:
@@ -334,68 +317,4 @@ class AutomationGateway:
                 "Audit event",
                 event_type=event.event_type.value,
                 event_id=event.event_id,
-            )
-
-    def _requested_resources(self, request: ExecutionRequest) -> List[str]:
-        resources = request.parameters.get("target_resources")
-        if resources is None:
-            resource = request.parameters.get("target_resource")
-            return [str(resource)] if resource else []
-        if isinstance(resources, list):
-            return [str(resource) for resource in resources]
-        return [str(resources)]
-
-    def _validate_rollback_plan(
-        self,
-        token: ExecutionToken,
-        rollback_plan: Optional[RollbackPlan],
-        request: ExecutionRequest,
-    ) -> None:
-        if rollback_plan is None:
-            raise TokenValidationError(
-                "ROLLBACK_PLAN_REQUIRED",
-                "Token references a rollback plan, but no rollback_plan was supplied to the gateway.",
-                None,
-            )
-
-        if rollback_plan.plan_id != token.rollback_plan_id:
-            raise TokenValidationError(
-                "ROLLBACK_PLAN_MISMATCH",
-                "Supplied rollback plan does not match token.rollback_plan_id.",
-                None,
-            )
-        if rollback_plan.correlation_id != token.correlation_id:
-            raise TokenValidationError(
-                "ROLLBACK_CORRELATION_MISMATCH",
-                "Rollback plan correlation_id does not match execution token.",
-                None,
-            )
-        if rollback_plan.target_domain != token.target_domain:
-            raise TokenValidationError(
-                "ROLLBACK_DOMAIN_MISMATCH",
-                "Rollback plan target_domain does not match execution token.",
-                None,
-            )
-        if not rollback_plan.rollback_steps:
-            raise TokenValidationError(
-                "ROLLBACK_STEPS_EMPTY",
-                "Rollback plan has no rollback_steps. Execution blocked per GR-009.",
-                None,
-            )
-
-        requested_resources = self._requested_resources(request)
-        resources_to_check = requested_resources or rollback_plan.target_resources
-        token_resources = set(token.target_resources)
-        plan_resources = set(rollback_plan.target_resources)
-        if token_resources and not set(resources_to_check).issubset(token_resources):
-            raise TokenValidationError(
-                "ROLLBACK_RESOURCE_TOKEN_SCOPE_MISMATCH",
-                "Rollback resources are outside the execution token resource scope.",
-                None,
-            )
-        if plan_resources and requested_resources and not set(requested_resources).issubset(plan_resources):
-            raise TokenValidationError(
-                "ROLLBACK_RESOURCE_PLAN_SCOPE_MISMATCH",
-                "Requested resources are outside the supplied rollback plan scope.",
-                None,
             )

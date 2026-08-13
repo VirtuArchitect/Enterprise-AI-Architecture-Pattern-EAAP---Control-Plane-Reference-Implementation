@@ -1,0 +1,47 @@
+groups:
+  - name: eaap-control-plane-slo
+    rules:
+      - alert: EAAPServiceDown
+        expr: up{job=~"eaap-.*"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "EAAP service is down"
+          description: "{{ $labels.job }} has not scraped successfully for more than 2 minutes."
+
+      - alert: EAAPHighServerErrorRate
+        expr: |
+          sum by (job) (rate(http_requests_total{status=~"5..",job=~"eaap-.*"}[5m]))
+          /
+          clamp_min(sum by (job) (rate(http_requests_total{job=~"eaap-.*"}[5m])), 0.001)
+          > 0.02
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "EAAP service 5xx rate above 2%"
+          description: "{{ $labels.job }} is breaching the Phase 5 API error budget."
+
+      - alert: EAAPHighRequestLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le, job) (rate(http_request_duration_seconds_bucket{job=~"eaap-.*"}[5m]))
+          ) > 2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "EAAP p95 latency above 2 seconds"
+          description: "{{ $labels.job }} p95 request latency is above the Phase 5 SLO."
+
+      - alert: EAAPAuditServiceUnavailable
+        expr: up{job="eaap-audit"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Audit service unavailable"
+          description: "GR-008 traceability is at risk because eaap-audit is unavailable."
+

@@ -79,6 +79,7 @@ export interface DomainRecommendation {
   preconditions: string[];
   rollback_steps: string[];
   contraindications: string[];
+  metadata?: Record<string, unknown>;
 }
 
 export interface ConflictRecord {
@@ -152,6 +153,21 @@ export interface OrchestrationResponse {
   cab_integration_payload?: Record<string, unknown>;
 }
 
+export interface OrchestrationHistoryItem {
+  correlation_id: string;
+  request_id: string;
+  submitted_at: string;
+  submitted_by: string;
+  tenant_id: string;
+  intent: string;
+  change_request_id?: string;
+  generated_at?: string;
+  decision?: OrchestrationDecision;
+  governance_verdict?: GovernanceVerdict;
+  aggregate_confidence?: number;
+  required_approval_tier?: ApprovalTier;
+}
+
 export interface ApprovalRequest {
   approval_id: string;
   correlation_id: string;
@@ -160,6 +176,9 @@ export interface ApprovalRequest {
   tier: ApprovalTier;
   required_approvers: number;
   summary: string;
+  requester_id?: string;
+  recommendation_ids?: string[];
+  governance_decision_id?: string;
   approved_by: string[];
   rejected_by?: string;
   rejection_reason?: string;
@@ -180,4 +199,44 @@ export interface AuditEvent {
   payload: Record<string, unknown>;
   verdict?: GovernanceVerdict;
   event_hash?: string;
+}
+
+export interface SettingItem {
+  key: string;
+  label: string;
+  value?: string;
+  configured: boolean;
+  secret: boolean;
+  source: 'environment' | 'derived' | 'default';
+  description: string;
+}
+
+export interface SettingsSection {
+  section_id: string;
+  title: string;
+  description: string;
+  items: SettingItem[];
+}
+
+export interface IntegrationItem {
+  integration_id: string;
+  name: string;
+  category: string;
+  status: 'configured' | 'partial' | 'not_configured';
+  capability: string;
+  provider?: string;
+  endpoint?: string;
+  required_keys: string[];
+  configured_keys: string[];
+  missing_keys: string[];
+  secret_keys: string[];
+  notes: string;
+  editable: boolean;
+}
+
+export interface RuntimeSettingsResponse {
+  service: string;
+  mode: string;
+  sections: SettingsSection[];
+  integrations: IntegrationItem[];
 }

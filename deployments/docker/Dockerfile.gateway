@@ -6,6 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends wget && rm -rf 
 
 COPY shared/src ./shared/src
 COPY shared/pyproject.toml ./shared/pyproject.toml
+COPY config ./config
 RUN pip install --no-cache-dir -e ./shared
 
 COPY execution-gateway/src ./execution-gateway/src

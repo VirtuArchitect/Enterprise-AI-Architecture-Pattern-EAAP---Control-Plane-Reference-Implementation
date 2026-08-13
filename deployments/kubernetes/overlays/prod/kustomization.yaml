@@ -1,8 +1,9 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-bases:
+resources:
   - ../../base
+  - ingress.yaml
 
 patches:
   - target:
@@ -19,16 +20,49 @@ patches:
       - op: replace
         path: /spec/replicas
         value: 3
-
-configMapGenerator:
-  - name: eaap-config
-    behavior: merge
-    literals:
-      - LOG_LEVEL=WARNING
-      - DEBUG=false
+  - target:
+      kind: ConfigMap
+      name: eaap-config
+    patch: |-
+      - op: replace
+        path: /data/LOG_LEVEL
+        value: WARNING
+      - op: add
+        path: /data/DEBUG
+        value: "false"
+      - op: replace
+        path: /data/EAAP_ENV
+        value: production
+      - op: replace
+        path: /data/EAAP_RBAC_MODE
+        value: enforcing
+      - op: replace
+        path: /data/AUTH_TRUSTED_PROXY_HEADERS
+        value: "true"
+      - op: replace
+        path: /data/EAAP_SECRET_STORAGE_MODE
+        value: vault
+      - op: replace
+        path: /data/EAAP_POLICY_PACK
+        value: strict
+      - op: replace
+        path: /data/EVIDENCE_REQUIRE_SIGNATURE
+        value: "true"
 
 images:
   - name: eaap-orchestrator
     newTag: "1.0.0-prod"
   - name: eaap-governance
+    newTag: "1.0.0-prod"
+  - name: eaap-agents
+    newTag: "1.0.0-prod"
+  - name: eaap-execution-gateway
+    newTag: "1.0.0-prod"
+  - name: eaap-audit
+    newTag: "1.0.0-prod"
+  - name: eaap-approval-workflow
+    newTag: "1.0.0-prod"
+  - name: eaap-policy-engine
+    newTag: "1.0.0-prod"
+  - name: eaap-evidence-engine
     newTag: "1.0.0-prod"

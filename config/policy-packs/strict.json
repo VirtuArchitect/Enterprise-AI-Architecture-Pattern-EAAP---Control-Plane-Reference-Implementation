@@ -1,0 +1,6 @@
+{
+  "pack_id": "strict",
+  "version": "2026.08-strict",
+  "rules": ["POL-001", "POL-002", "POL-003"],
+  "strict_change_request": true
+}

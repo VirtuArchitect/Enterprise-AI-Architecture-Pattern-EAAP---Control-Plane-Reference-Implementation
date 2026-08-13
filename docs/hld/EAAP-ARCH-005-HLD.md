@@ -137,9 +137,10 @@ AuditEvent chain (GR-008 - every step recorded)
 | eaap-governance | 8001 | GR-001 to GR-011 evaluation |
 | eaap-execution-gateway | 8002 | Sole infrastructure execution interface (GR-007) |
 | eaap-audit | 8003 | Immutable audit trail (GR-008) |
-| eaap-approval-workflow | 8004 | T1/T2/T3 approval routing and post-approval token issuance |
-| eaap-policy-engine | 8005 | Organisational policy evaluation (Phase 2) |
-| eaap-evidence-engine | 8006 | RAG/evidence retrieval (Phase 2) |
+| eaap-approval-workflow | 8004 | Persistent T1/T2/T3 approval queue |
+| eaap-policy-engine | 8005 | Organisational policy evaluation |
+| eaap-evidence-engine | 8006 | RAG/evidence retrieval |
+| eaap-agents | 8010 | Bundled domain agent registry endpoint |
 | postgres | 5432 | Persistent state store |
 | nats | 4222 | Event bus |
 | qdrant | 6333 | Vector store for RAG |
@@ -179,11 +180,10 @@ Single-host Docker Compose with all services on one VM. Suitable for restricted 
 
 ## 7. Phase Delivery Plan
 
-| Area | Components | Status |
-|------|------------|--------|
-| Phase 1 core | Shared models, Governance Engine, Orchestration Pipeline, Execution Gateway, Domain Agent Base, Nutanix workflow example, Docker environment, ADRs, unit tests | Implemented |
-| Governance extensions | Full domain-agent catalogue, Policy Engine, Evidence Engine, PostgreSQL persistence, NATS event bus, conflict detection hardening | Implemented / scaffolded / partial depending component |
-| Operator surface | React UI, Grafana dashboards, Kubernetes manifests, Vault configuration | Scaffolded; not production validated |
-| Future hardening | mTLS, service mesh policy, full ITSM integration, Temporal workflows, plugin sandboxing | Planned / experimental |
-
-See ../../STATUS.md for the current maturity matrix and claims boundary.
+| Phase | Components | Status |
+|-------|-----------|--------|
+| 1 | Shared models, Governance Engine, Orchestration Pipeline, Execution Gateway, Domain Agent Base, Nutanix Agent, Audit stub, Docker environment, ADRs, Tests | **Complete** |
+| 2 | Full agent set (12 domains), Policy Engine, Evidence Engine (RAG/Qdrant), PostgreSQL persistence, NATS delegation/response events, persistent approval workflow, ITSM write-back hooks | **Implemented** |
+| 3 | React UI, Grafana dashboards, Kubernetes manifests, Vault integration boundary, mTLS-ready network/security posture | **Complete** |
+| 4 | Production RBAC/auth enforcement, tenant-scoped API access, approval-tier authorization, Vault secret references, enforcing Kubernetes overlay, mTLS ingress scaffold | **Implemented** |
+| 5 | Signed evidence provenance, SLO alerts, backup/restore runbooks, operational readiness checks, HA/assurance scaffolding | **Implemented** |

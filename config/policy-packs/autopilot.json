@@ -1,0 +1,6 @@
+{
+  "pack_id": "autopilot",
+  "version": "2026.08-autopilot",
+  "rules": ["POL-001", "POL-002"],
+  "strict_change_request": false
+}
