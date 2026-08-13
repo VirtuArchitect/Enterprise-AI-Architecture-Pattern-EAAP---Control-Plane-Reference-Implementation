@@ -117,7 +117,7 @@ python -m pytest -v
 Expected current result:
 
 ```text
-38 passed
+83 passed
 ```
 
 Equivalent `make` command:
@@ -159,12 +159,16 @@ Expected output includes:
 
 ## Track B - Docker Compose Full Stack
 
-This track starts PostgreSQL, NATS, Qdrant, Vault, Prometheus, Grafana, OpenTelemetry Collector, and the four implemented EAAP services:
+This track starts PostgreSQL, NATS, Qdrant, Vault, Prometheus, Grafana, OpenTelemetry Collector, and the implemented EAAP services:
 
 - Orchestrator: `http://localhost:8000`
 - Governance: `http://localhost:8001`
 - Execution Gateway: `http://localhost:8002`
 - Audit: `http://localhost:8003`
+- Approval Workflow: `http://localhost:8004`
+- Policy Engine: `http://localhost:8005`
+- Evidence Engine: `http://localhost:8006`
+- Domain Agents: `http://localhost:8010`
 
 ### 1. Configure Environment
 
@@ -275,6 +279,25 @@ The PostgreSQL schema is initialized automatically from:
 deployments/docker/postgres/init.sql
 ```
 
+Docker also records the baseline schema version from:
+
+```text
+deployments/docker/postgres/migrations/001_baseline_schema_version.sql
+```
+
+Validate migration file ordering before release:
+
+```bash
+python scripts/validate_postgres_migrations.py
+```
+
+For existing PostgreSQL databases, apply pending migrations with:
+
+```bash
+DATABASE_URL=postgresql+asyncpg://eaap:<password>@localhost:5432/eaap \
+  python scripts/apply_postgres_migrations.py
+```
+
 Verify tables:
 
 ```bash
@@ -283,6 +306,7 @@ docker compose exec postgres psql -U eaap -d eaap -c "\dt"
 
 Expected tables:
 
+- `schema_migrations`
 - `audit_events`
 - `orchestration_requests`
 - `orchestration_responses`
@@ -332,10 +356,15 @@ change request, user, intent text, decision, or governance verdict.
 | Governance API docs | http://localhost:8001/docs | Swagger UI |
 | Execution Gateway API docs | http://localhost:8002/docs | Swagger UI |
 | Audit API docs | http://localhost:8003/docs | Swagger UI |
+| Approval API docs | http://localhost:8004/docs | Swagger UI |
+| Policy API docs | http://localhost:8005/docs | Swagger UI |
+| Evidence API docs | http://localhost:8006/docs | Swagger UI |
+| Domain Agents | http://localhost:8010 | Health, capabilities, and `/recommend` |
 | Prometheus | http://localhost:9090 | Metrics |
 | Grafana | http://localhost:3001 | `admin` / `GRAFANA_PASSWORD` |
 | Vault | http://localhost:8200 | `VAULT_DEV_TOKEN` |
 | NATS monitoring | http://localhost:8222 | JetStream monitoring |
+| OTEL collector | http://localhost:4318 | OTLP HTTP |
 
 ### 6. Runtime Settings
 
@@ -344,6 +373,9 @@ The operator UI includes a Settings page at:
 ```text
 http://localhost:3000/settings
 ```
+
+If port `3000` is unavailable or reserved on the workstation, start Vite on an
+alternate local port such as `3400` and use `http://127.0.0.1:3400/settings`.
 
 The Settings page combines:
 
@@ -383,6 +415,18 @@ The UI runs at:
 
 ```text
 http://localhost:3000
+```
+
+If the default Vite port is unavailable, run:
+
+```bash
+npm exec vite -- --host 127.0.0.1 --port 3400
+```
+
+Then open:
+
+```text
+http://127.0.0.1:3400
 ```
 
 Build:

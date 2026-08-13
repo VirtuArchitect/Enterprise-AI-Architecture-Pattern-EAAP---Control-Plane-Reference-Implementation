@@ -30,6 +30,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./deployments/docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./deployments/docker/postgres/migrations/001_baseline_schema_version.sql:/docker-entrypoint-initdb.d/002_schema_migrations.sql:ro
     ports:
       - "5432:5432"
     networks:

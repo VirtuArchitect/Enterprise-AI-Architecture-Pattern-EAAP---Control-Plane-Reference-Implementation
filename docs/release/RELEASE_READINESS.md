@@ -6,6 +6,7 @@
 - `python -m pytest -q`
 - `npm run build` from `ui`
 - `docker compose config --quiet`
+- `python scripts/validate_postgres_migrations.py`
 - `python scripts/smoke_control_plane.py --timeout 120 --request-timeout 120`
 - `python scripts/validate_production_runtime.py`
 
@@ -19,6 +20,8 @@
   approved service credentials.
 - Confirm backup/restore runbooks and SLO alert response runbooks have been
   exercised in the target environment.
+- Confirm PostgreSQL migrations have been applied or the target database is
+  already at the expected `schema_migrations` version.
 - Produce an SBOM and container vulnerability scan before tagging a release.
 
 ## Release Boundary

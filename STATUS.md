@@ -10,16 +10,17 @@ implementation evidence.
 | --- | --- | --- |
 | EAAP architecture | Published architecture pattern | External paper/reference set, HLD, ADRs |
 | Governance evaluator | Implemented | GR-001 to GR-011 evaluator with unit tests |
-| Execution token validation | Implemented | Gateway token validator unit tests; actor, tenant, action, resource, expiry, approval, and rollback-reference checks |
+| Execution token validation | Implemented | Gateway token validator unit tests; actor, tenant, action, resource, expiry, approval, rollback-reference checks, and Docker smoke token persistence |
 | Orchestration pipeline | Implemented, Phase 1 | Keyword/domain routing and inline governance evaluation |
 | Domain-agent framework | Implemented, reference agents | Multiple reference agents; live platform integrations are not production validated |
 | Nutanix workflow example | Implemented example | Local example workflow, not a live infrastructure execution proof |
-| Approval workflow | Scaffolded / partial | Service and workflow model exist; approved-token issuance path and optional repository persistence are implemented; enterprise approval integrations are not complete |
-| Audit service | Scaffolded / partial | Audit API and tamper-evident utilities exist; gateway execution tests verify local audit-chain integrity; end-to-end database persistence needs validation |
+| Approval workflow | Implemented local control path | Persistent approval queue, approver decisions, and approved-token issuance are implemented; enterprise approval integrations are not complete |
+| Audit service | Implemented local control path | Audit API, tamper-evident utilities, gateway execution tests, and Docker smoke chain verification are implemented; enterprise retention/export validation remains open |
 | Policy engine | Scaffolded / partial | Policy service exists; organisational policy catalogue is not mature |
 | Evidence engine | Scaffolded / partial | Ingestion/retrieval components exist; RAG provenance and confidence calibration remain open |
 | UI | Scaffolded / prototype | React/Vite operator UI exists; not production hardened |
 | Docker Compose | Implemented local stack | Local/development deployment path |
+| PostgreSQL schema versioning | Implemented baseline | `schema_migrations` baseline, migration validator, and optional apply script exist; full Alembic-style downgrade/branch management is not implemented |
 | Kubernetes manifests | Scaffolded | Manifests exist; production cluster validation not established |
 | Vault integration | Scaffolded / dev-mode | Dev/local configuration present; production secret lifecycle not validated |
 | mTLS / service mesh | Planned | Not yet implemented |
@@ -34,19 +35,24 @@ implementation evidence.
 The current baseline is expected to pass:
 
 ```bash
-python -m pytest governance/tests/ execution-gateway/tests/ approval-workflow/tests/ -q
+python -m pytest -q
 python -m ruff check shared governance orchestrator execution-gateway agents audit approval-workflow policy-engine evidence-engine sdk
 python -m bandit -r shared governance orchestrator execution-gateway agents audit approval-workflow policy-engine evidence-engine sdk -ll
 npm --prefix ui run type-check
 npm --prefix ui run build
+docker compose config --quiet
+python scripts/validate_postgres_migrations.py
+python scripts/smoke_control_plane.py --timeout 120 --request-timeout 120
 ```
 
 Docker Compose smoke status:
 
-- 2026-08-11: `docker compose up -d` was attempted locally. Infrastructure
-  containers began starting, but the stack did not complete because Grafana
-  could not bind host port `3001` on this workstation. The partial stack was
-  cleaned up with `docker compose down`.
+- 2026-08-13: `python scripts/smoke_control_plane.py --timeout 120
+  --request-timeout 120` passed against the local Docker Compose stack after
+  rebuilding orchestrator and gateway images. Evidence covered service health,
+  approval quorum, post-approval token issuance with persisted tenant and actor
+  scope, gateway execution by server-side `token_id`, required audit events,
+  audit-chain integrity, and fail-closed token issuance before approval quorum.
 
 ## Claims To Avoid
 
@@ -70,9 +76,10 @@ Preferred wording:
 ## Next Alignment Work
 
 - Add broader integration tests for API/router orchestration, approval, audit, and gateway flows.
-- Add live Docker Compose smoke evidence.
+- Keep Docker Compose smoke evidence current for each release candidate.
 - Validate Kubernetes manifests in a real cluster.
-- Fully wire PostgreSQL repositories into service routers and validate migrations in Docker Compose.
+- Extend PostgreSQL migration workflow with downgrade and branching policy if
+  schema evolution becomes multi-team or release-train driven.
 - Add signed evidence/provenance handling to the evidence engine.
 - Add mTLS/service-mesh deployment controls.
 - Add UI screenshots and accessibility checks.

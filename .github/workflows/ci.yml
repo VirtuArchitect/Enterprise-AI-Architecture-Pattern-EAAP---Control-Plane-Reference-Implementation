@@ -87,7 +87,7 @@ jobs:
       - run: ruff check shared/ governance/ orchestrator/ execution-gateway/ agents/ audit/ approval-workflow/ policy-engine/ evidence-engine/ sdk/
 
   validate-openapi:
-    name: Validate OpenAPI Contracts
+    name: Validate OpenAPI and Migrations
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -101,6 +101,8 @@ jobs:
           python -m openapi_spec_validator api/contracts/approval-openapi.yaml
           python -m openapi_spec_validator api/contracts/gateway-openapi.yaml
           python -m openapi_spec_validator api/contracts/audit-openapi.yaml
+      - name: Validate PostgreSQL migrations
+        run: python scripts/validate_postgres_migrations.py
 
   security-scan:
     name: Security Scan
@@ -133,3 +135,23 @@ jobs:
       - name: Build UI
         run: npm run build
         working-directory: ui
+
+  docker-smoke:
+    name: Docker Compose Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Start Docker Compose stack
+        run: docker compose up -d --build
+      - name: Run governed control-plane smoke
+        run: python scripts/smoke_control_plane.py --timeout 180 --request-timeout 180
+      - name: Dump service logs on failure
+        if: failure()
+        run: docker compose logs --tail=200
+      - name: Stop Docker Compose stack
+        if: always()
+        run: docker compose down -v
