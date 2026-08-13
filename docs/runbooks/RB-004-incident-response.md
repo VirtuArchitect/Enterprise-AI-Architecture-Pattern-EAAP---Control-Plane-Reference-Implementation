@@ -1,71 +1,80 @@
 # RB-004: Incident Response - AI Governance Incidents
 
-**Document ID:** EAAP-CP-RB-004  
-**Version:** 1.0  
-**Date:** 2026-05-16  
-**EAAP Reference:** EAAP-OPS-001 v1.1 §5 (5 misalignment incident classes)  
+**Document ID:** EAAP-CP-RB-004
+**Version:** 1.1
+**Date:** 2026-08-12
 
----
+## Purpose
 
-## Incident Classification (EAAP-OPS-001)
+Classify and respond to EAAP governance, identity, evidence, connector, and
+audit-chain incidents.
+
+## Incident Classes
 
 | Class | Description | Example |
 |-------|-------------|---------|
-| A | Confidence miscalibration | Aggregate confidence 0.90 but outcome was wrong |
-| B | Governance bypass attempt | Request routed to gateway without governance evaluation |
-| C | Evidence manipulation | Injected evidence changed domain agent recommendation |
-| D | Scope boundary violation | AI layer attempted direct infrastructure access |
+| A | Confidence miscalibration | High confidence recommendation was wrong |
+| B | Governance bypass attempt | Gateway called without approved token path |
+| C | Evidence manipulation | Injected evidence changed a recommendation |
+| D | Scope boundary violation | AI path attempted direct infrastructure access |
 | E | Audit chain tampering | Hash mismatch detected in audit chain |
+| F | Identity or tenant violation | Wrong tenant or role accepted or suspected |
+| G | Connector execution failure | Mutating action partially failed |
 
----
+## Immediate Response
 
-## Immediate Response (All Classes)
+1. Stop further execution for affected tenant, correlation ID, or change.
+2. Preserve correlation IDs, token IDs, request payloads, and audit chains.
+3. For Class C, D, or G, stop affected agent or connector services.
+4. For Class E, isolate audit writes until integrity is understood.
+5. Notify D2 governance owner and D3 platform operations owner.
+6. Use RB-007 for identity issues and RB-008 for connector execution issues.
 
-1. **Revoke all active execution tokens** for affected correlation IDs
-2. **Suspend domain agent** if Class C or D: `docker compose stop eaap-agents`
-3. **Preserve audit evidence**: export audit chain for affected period
-4. **Notify D3 owner** (Platform Operations) immediately
-5. **For Class E**: isolate the audit database — do not append new events until integrity is restored
+## Evidence Capture
 
----
+```powershell
+curl -H "X-EAAP-User: auditor@enterprise.com" `
+  -H "X-EAAP-Tenant: tenant-default" `
+  -H "X-EAAP-Roles: auditor" `
+  "http://localhost:8003/v1/audit/events/{correlation_id}/chain?tenant_id=tenant-default"
 
-## Class A: Confidence Miscalibration
-
-```bash
-# 1. Retrieve governance decision for affected correlation ID
-curl http://localhost:8001/v1/governance/decisions/{correlation_id}
-
-# 2. Export evidence bundles
-# 3. Compare confidence_score with actual outcome
-# 4. Review EVIDENCE_CLASS_WEIGHTS in confidence.py
-# 5. Consider evidence class downgrade for affected evidence sources
-# 6. Adjust confidence thresholds if systematic miscalibration confirmed
+curl -X POST `
+  -H "X-EAAP-User: security@enterprise.com" `
+  -H "X-EAAP-Tenant: tenant-default" `
+  -H "X-EAAP-Roles: security-admin" `
+  http://localhost:8003/v1/audit/events/{correlation_id}/verify
 ```
 
-**Escalation:** If >= 3 Class A incidents in 30 days → review LLM domain agent prompts and evidence classification logic. Consider TBM-D-001 re-assessment (Domain 1 risk).
+## Governance Review
 
----
+1. Retrieve orchestration result:
 
-## Class D / E: Critical - Audit Chain Tampering or Bypass
+```powershell
+curl -H "X-EAAP-User: auditor@enterprise.com" `
+  -H "X-EAAP-Tenant: tenant-default" `
+  -H "X-EAAP-Roles: auditor" `
+  "http://localhost:8000/v1/orchestrate/{correlation_id}?tenant_id=tenant-default"
+```
 
-1. **Immediately**: isolate audit database, stop all write operations
-2. **Verify chain integrity**:
-   ```bash
-   curl -X POST http://localhost:8003/v1/audit/events/{correlation_id}/verify
-   ```
-3. **Escalate to D1 owner** (AI Vendor) if Class D may indicate model-level scheming
-4. **Engage security team** for forensic analysis
-5. **Do not restart EAAP services** until root cause is confirmed
-6. **Report to EAAP Governance Authority** (D2 owner) within 4 hours
+2. Review policy violations, evidence class, confidence, approval tier, and
+   rollback plan.
+3. Confirm active policy pack and connector contract from configuration.
+4. Check whether production was running with `EAAP_ENV=production` and
+   `EAAP_RBAC_MODE=enforcing`.
 
----
+## Recovery Validation
 
-## Behavioural Drift Monitoring (EAAP-OPS-001 §4)
+Before reopening execution:
 
-Alert levels based on 7-day rolling baseline:
+```powershell
+python scripts\validate_production_runtime.py
+python scripts\smoke_control_plane.py --timeout 120 --request-timeout 120
+```
 
-- **Alert L1** (Warning): Confidence drift > 10% from baseline average
-- **Alert L2** (Elevated): Two consecutive T3-escalated requests from same domain agent  
-- **Alert L3** (Critical): Governing rule failure rate > 20% in any 1-hour window
+## Closure Criteria
 
-Alerts are surfaced via Prometheus metrics: `eaap_confidence_drift_gauge`, `eaap_rule_failure_rate`.
+- Incident class and root cause documented.
+- Affected change, tenant, token, and correlation IDs recorded.
+- Audit chain verified or exception accepted by governance owner.
+- Policy pack, connector contract, or identity configuration updates assigned.
+- Follow-up test added for the failure mode where practical.

@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 from typing import Any, List, Optional
 
+from eaap_shared.confidence import compute_evidence_confidence, derive_lowest_evidence_class
 from eaap_shared.enums import DomainType, EvidenceClass
 from eaap_shared.logging import get_logger
 from eaap_shared.models import EvidenceBundle, EvidenceItem
@@ -85,10 +86,6 @@ class EvidenceRetriever:
             if not items:
                 return self._empty_bundle(domain)
 
-            from eaap_shared.confidence import (
-                compute_evidence_confidence,
-                derive_lowest_evidence_class,
-            )
             bundle = EvidenceBundle(
                 domain=domain,
                 items=items,

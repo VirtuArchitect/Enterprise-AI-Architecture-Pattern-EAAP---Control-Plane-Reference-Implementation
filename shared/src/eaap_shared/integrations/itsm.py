@@ -10,12 +10,14 @@ Supports air-gapped environments via local ITSM proxy.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from abc import ABC, abstractmethod
 from typing import Any, Dict, Optional
 
 from eaap_shared.logging import get_logger
 from eaap_shared.models import OrchestrationResponse
+from eaap_shared.secrets import resolve_secret
 
 logger = get_logger(__name__)
 
@@ -54,7 +56,7 @@ class ServiceNowConnector(ITSMConnector):
     def __init__(self) -> None:
         self._base_url = os.getenv("SERVICENOW_URL", "")
         self._username = os.getenv("SERVICENOW_USERNAME", "")
-        self._password = os.getenv("SERVICENOW_PASSWORD", "")
+        self._password = resolve_secret("SERVICENOW_PASSWORD", "") or ""
 
     async def push_governance_decision(
         self,
@@ -75,11 +77,10 @@ class ServiceNowConnector(ITSMConnector):
                 "u_eaap_approval_tier": response.required_approval_tier.value,
             }
             async with httpx.AsyncClient() as client:
-                resp = await client.patch(
+                resp = await self._patch_with_retries(
+                    client,
                     f"{self._base_url}/api/now/table/change_request/{change_request_id}",
-                    json=payload,
-                    auth=(self._username, self._password),
-                    timeout=30,
+                    payload,
                 )
                 resp.raise_for_status()
             logger.info(
@@ -118,17 +119,45 @@ class ServiceNowConnector(ITSMConnector):
             import httpx
 
             async with httpx.AsyncClient() as client:
-                resp = await client.patch(
+                resp = await self._patch_with_retries(
+                    client,
                     f"{self._base_url}/api/now/table/change_request/{change_request_id}",
-                    json=updates,
-                    auth=(self._username, self._password),
-                    timeout=30,
+                    updates,
                 )
                 resp.raise_for_status()
             return True
         except Exception as exc:
             logger.error("ServiceNow update failed", exc_info=exc)
             return False
+
+    async def _patch_with_retries(
+        self,
+        client: Any,
+        url: str,
+        payload: Dict[str, Any],
+    ) -> Any:
+        last_error: Exception | None = None
+        for attempt in range(3):
+            try:
+                response = await client.patch(
+                    url,
+                    json=payload,
+                    auth=(self._username, self._password),
+                    timeout=30,
+                )
+                if response.status_code < 500:
+                    return response
+                last_error = RuntimeError(
+                    f"ServiceNow transient status {response.status_code}"
+                )
+            except Exception as exc:
+                last_error = exc
+
+            if attempt < 2:
+                await asyncio.sleep(0.3 * (attempt + 1))
+
+        assert last_error is not None
+        raise last_error
 
     def _build_work_notes(self, response: OrchestrationResponse) -> str:
         rules_passed = [
@@ -152,7 +181,7 @@ class JiraServiceDeskConnector(ITSMConnector):
 
     def __init__(self) -> None:
         self._base_url = os.getenv("JIRA_URL", "")
-        self._api_token = os.getenv("JIRA_API_TOKEN", "")
+        self._api_token = resolve_secret("JIRA_API_TOKEN", "") or ""
         self._user_email = os.getenv("JIRA_USER_EMAIL", "")
 
     async def push_governance_decision(

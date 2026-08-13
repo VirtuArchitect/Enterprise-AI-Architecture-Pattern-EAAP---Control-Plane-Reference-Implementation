@@ -23,9 +23,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "governance" / "src
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "agents" / "src"))
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "orchestrator" / "src"))
 
+from eaap_orchestrator.pipelines.orchestration_pipeline import OrchestrationPipeline
 from eaap_shared.enums import DomainType
 from eaap_shared.models import OrchestrationRequest
-from eaap_orchestrator.pipelines.orchestration_pipeline import OrchestrationPipeline
 
 
 async def run_workflow() -> None:

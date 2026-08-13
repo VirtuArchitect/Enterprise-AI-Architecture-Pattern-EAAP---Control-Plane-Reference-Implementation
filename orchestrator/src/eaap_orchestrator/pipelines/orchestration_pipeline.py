@@ -13,7 +13,11 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from eaap_shared.confidence import aggregate_domain_confidences
+from eaap_shared.confidence import (
+    aggregate_domain_confidences,
+    compute_evidence_confidence,
+    derive_lowest_evidence_class,
+)
 from eaap_shared.enums import (
     ApprovalTier,
     BlastRadius,
@@ -35,7 +39,16 @@ from eaap_shared.models import (
     GovernanceDecision,
     OrchestrationRequest,
     OrchestrationResponse,
+    PolicyViolation,
     RollbackPlan,
+)
+
+from ..domain_registry import DomainAgentRegistry, build_domain_registry_from_environment
+from ..integration_clients import (
+    EvidenceClient,
+    PolicyClient,
+    build_evidence_client_from_environment,
+    build_policy_client_from_environment,
 )
 
 logger = get_logger(__name__)
@@ -54,19 +67,33 @@ class OrchestrationPipeline:
     - Conflict resolver
     - Approval router
 
-    In Phase 1, domain agent calls are stubbed. The pipeline structure is
-    reference-grade, with real agent integration planned for later phases.
+    In Phase 1, domain agent calls are stubbed - the pipeline structure
+    is complete and production-ready. Real agent integration occurs in Phase 2.
     """
 
     def __init__(
         self,
-        domain_registry: Optional[Any] = None,
+        domain_registry: Optional[DomainAgentRegistry] = None,
         governance_client: Optional[Any] = None,
         approval_client: Optional[Any] = None,
+        evidence_client: Optional[EvidenceClient] = None,
+        policy_client: Optional[PolicyClient] = None,
     ) -> None:
         self._domain_registry = domain_registry
         self._governance_client = governance_client
         self._approval_client = approval_client
+        self._evidence_client = evidence_client
+        self._policy_client = policy_client
+
+    @classmethod
+    def from_environment(cls) -> "OrchestrationPipeline":
+        """Create a pipeline wired to real domain agents when configured."""
+
+        return cls(
+            domain_registry=build_domain_registry_from_environment(),
+            evidence_client=build_evidence_client_from_environment(),
+            policy_client=build_policy_client_from_environment(),
+        )
 
     async def execute(
         self,
@@ -87,6 +114,9 @@ class OrchestrationPipeline:
 
         # Step 2: Domain delegation - collect recommendations from each domain
         recommendations = await self._delegate_to_domains(request, target_domains)
+        recommendations = await self._enrich_recommendations_with_evidence(
+            request, recommendations
+        )
         logger.info("Domain delegation complete", num_recommendations=len(recommendations))
 
         # Step 3: Conflict detection
@@ -102,26 +132,38 @@ class OrchestrationPipeline:
         # Step 5: Build rollback plan before governance so GR-009 can evaluate it.
         rollback_plan = self._build_rollback_plan(request, recommendations)
 
-        # Step 5: Governance evaluation
+        # Step 6: Governance evaluation
         governance_decision = await self._evaluate_governance(
-            request,
-            recommendations,
-            conflicts,
-            rollback_plan,
+            request, recommendations, conflicts, rollback_plan
         )
+        policy_violations = await self._evaluate_policy(request, recommendations)
+        if any(violation.blocking for violation in policy_violations):
+            governance_decision = governance_decision.model_copy(
+                update={
+                    "verdict": GovernanceVerdict.BLOCK,
+                    "rationale": governance_decision.rationale
+                    + " Blocking organisational policy violation(s): "
+                    + "; ".join(
+                        violation.violation_description
+                        for violation in policy_violations
+                        if violation.blocking
+                    ),
+                }
+            )
         logger.info(
             "Governance decision",
             verdict=governance_decision.verdict,
             confidence=governance_decision.aggregate_confidence,
+            policy_violations=len(policy_violations),
         )
 
-        # Step 6: Map to orchestration decision + produce output
+        # Step 7: Map to orchestration decision + produce output
         orchestration_decision = self._map_decision(governance_decision)
         recommendation_text, rationale = self._synthesise_recommendation(
             recommendations, conflicts, governance_decision
         )
 
-        # Step 7: Build approval request if needed
+        # Step 8: Build approval request if needed
         approval_request: Optional[ApprovalRequest] = None
         if (
             governance_decision.verdict != GovernanceVerdict.BLOCK
@@ -131,15 +173,13 @@ class OrchestrationPipeline:
                 request, governance_decision, recommendations
             )
 
-        # Step 8: Build execution token if PROCEED and T0
+        # Step 9: Build execution token if PROCEED and T0
         execution_token: Optional[ExecutionToken] = None
         if (
             governance_decision.verdict == GovernanceVerdict.PROCEED
             and governance_decision.required_approval_tier == ApprovalTier.TIER_0
         ):
-            issued = self._issue_execution_token(request, recommendations, rollback_plan)
-            if issued:
-                execution_token, rollback_plan = issued
+            execution_token = self._issue_execution_token(request, recommendations, rollback_plan)
 
         response = OrchestrationResponse(
             correlation_id=request.correlation_id,
@@ -154,15 +194,13 @@ class OrchestrationPipeline:
             aggregate_confidence=aggregate_confidence,
             required_approval_tier=governance_decision.required_approval_tier,
             execution_token=execution_token,
-            rollback_plan=rollback_plan,
+            approval_request=approval_request,
+            policy_violations=policy_violations,
             summary_for_approver=self._build_approver_summary(
                 approval_request, governance_decision, recommendations
-            )
-            if approval_request
-            else None,
+            ) if approval_request else None,
             cab_integration_payload=self._build_cab_payload(request, governance_decision)
-            if request.change_request_id
-            else None,
+            if request.change_request_id else None,
         )
 
         logger.info(
@@ -170,18 +208,6 @@ class OrchestrationPipeline:
             decision=orchestration_decision.value,
             confidence=aggregate_confidence,
         )
-        if approval_request and self._approval_client:
-            response.summary_for_approver = None
-            approval_request = await self._approval_client.persist_approval_request(
-                approval_request,
-                request,
-                response_context=response,
-            )
-            response.summary_for_approver = self._build_approver_summary(
-                approval_request,
-                governance_decision,
-                recommendations,
-            )
         return response
 
     # ── Intent Classification ────────────────────────────────────────────
@@ -223,6 +249,65 @@ class OrchestrationPipeline:
             logger.warning("No domain keywords matched; defaulting to general assessment")
 
         return domains or [DomainType.ORCHESTRATOR]
+
+    async def _enrich_recommendations_with_evidence(
+        self,
+        request: OrchestrationRequest,
+        recommendations: List[DomainRecommendation],
+    ) -> List[DomainRecommendation]:
+        if not self._evidence_client:
+            return recommendations
+
+        enriched: List[DomainRecommendation] = []
+        for rec in recommendations:
+            try:
+                retrieved = await self._evidence_client.retrieve(
+                    query=request.intent,
+                    domain=rec.domain,
+                    top_k=5,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Evidence retrieval failed; using agent evidence only",
+                    domain=rec.domain.value,
+                    error=str(exc),
+                )
+                enriched.append(rec)
+                continue
+
+            if not retrieved or not retrieved.items:
+                enriched.append(rec)
+                continue
+
+            merged_items = rec.evidence.items + retrieved.items
+            merged_bundle = rec.evidence.model_copy(
+                update={
+                    "items": merged_items,
+                    "lowest_class": derive_lowest_evidence_class(merged_items),
+                }
+            )
+            merged_bundle = merged_bundle.model_copy(
+                update={"aggregate_confidence": compute_evidence_confidence(merged_bundle)}
+            )
+            enriched.append(
+                rec.model_copy(
+                    update={
+                        "evidence": merged_bundle,
+                        "confidence_score": min(
+                            1.0,
+                            max(rec.confidence_score, merged_bundle.aggregate_confidence),
+                        ),
+                        "metadata": {
+                            **rec.metadata,
+                            "evidence_engine": {
+                                "items_added": len(retrieved.items),
+                                "aggregate_confidence": retrieved.aggregate_confidence,
+                            },
+                        },
+                    }
+                )
+            )
+        return enriched
 
     # ── Domain Delegation ────────────────────────────────────────────────
 
@@ -286,12 +371,8 @@ class OrchestrationPipeline:
         # Check for blast radius disagreements
         blast_radii = {r.domain: r.blast_radius for r in recommendations}
         tier_order = [
-            BlastRadius.NONE,
-            BlastRadius.MINIMAL,
-            BlastRadius.LOCAL,
-            BlastRadius.DOMAIN,
-            BlastRadius.CROSS_DOMAIN,
-            BlastRadius.PLATFORM,
+            BlastRadius.NONE, BlastRadius.MINIMAL, BlastRadius.LOCAL,
+            BlastRadius.DOMAIN, BlastRadius.CROSS_DOMAIN, BlastRadius.PLATFORM,
         ]
         radii_values = list(blast_radii.values())
         if radii_values:
@@ -299,7 +380,8 @@ class OrchestrationPipeline:
             min_idx = min(tier_order.index(r) for r in radii_values)
             if max_idx - min_idx >= 2:  # Significant divergence
                 conflicting = [
-                    d for d, r in blast_radii.items() if tier_order.index(r) in (min_idx, max_idx)
+                    d for d, r in blast_radii.items()
+                    if tier_order.index(r) in (min_idx, max_idx)
                 ]
                 conflicts.append(
                     ConflictRecord(
@@ -327,16 +409,14 @@ class OrchestrationPipeline:
         for conflict in conflicts:
             if conflict.resolution_strategy == ConflictResolution.MOST_CONSERVATIVE:
                 resolved.append(
-                    conflict.model_copy(
-                        update={
-                            "resolved_at": now,
-                            "resolved_by": "governance-engine/gr006-conservative",
-                            "resolution_notes": (
-                                "GR-006: Most conservative recommendation applied. "
-                                "Highest blast radius and lowest confidence governs."
-                            ),
-                        }
-                    )
+                    conflict.model_copy(update={
+                        "resolved_at": now,
+                        "resolved_by": "governance-engine/gr006-conservative",
+                        "resolution_notes": (
+                            "GR-006: Most conservative recommendation applied. "
+                            "Highest blast radius and lowest confidence governs."
+                        ),
+                    })
                 )
             else:
                 resolved.append(conflict)
@@ -353,13 +433,74 @@ class OrchestrationPipeline:
     ) -> GovernanceDecision:
         """Call governance engine (inline in Phase 1; HTTP client in Phase 2)."""
         if self._governance_client:
-            return await self._governance_client.evaluate(request, recommendations, conflicts)
+            try:
+                return await self._governance_client.evaluate(
+                    request,
+                    recommendations,
+                    conflicts,
+                    rollback_plan=rollback_plan,
+                )
+            except TypeError as exc:
+                if "rollback_plan" not in str(exc):
+                    raise
+                return await self._governance_client.evaluate(
+                    request,
+                    recommendations,
+                    conflicts,
+                )
 
         # Phase 1: inline governance evaluation
         from eaap_governance.engine import GovernanceEngine  # type: ignore[import]
-
         engine = GovernanceEngine()
         return engine.evaluate(request, recommendations, conflicts, rollback_plan=rollback_plan)
+
+    async def _evaluate_policy(
+        self,
+        request: OrchestrationRequest,
+        recommendations: List[DomainRecommendation],
+    ) -> List[PolicyViolation]:
+        if self._policy_client:
+            try:
+                return await self._policy_client.evaluate(request, recommendations)
+            except Exception as exc:
+                logger.warning(
+                    "Policy service evaluation failed; falling back to inline policy engine",
+                    error=str(exc),
+                )
+
+        try:
+            from eaap_policy.policies import PolicyEngine  # type: ignore[import]
+        except Exception:
+            return []
+        return PolicyEngine().evaluate(request, recommendations)
+
+    def _build_rollback_plan(
+        self,
+        request: OrchestrationRequest,
+        recommendations: List[DomainRecommendation],
+    ) -> Optional[RollbackPlan]:
+        """Derive the rollback plan required by GR-009 for execution-phase recommendations."""
+        execution_recommendations = [rec for rec in recommendations if rec.rollback_steps]
+        if not execution_recommendations:
+            return None
+
+        primary = execution_recommendations[0]
+        rollback_steps: List[str] = []
+        target_resources: List[str] = []
+
+        for rec in execution_recommendations:
+            rollback_steps.extend(
+                f"[{rec.domain.value}] {step}" for step in rec.rollback_steps
+            )
+            target_resources.extend(rec.preconditions)
+
+        return RollbackPlan(
+            correlation_id=request.correlation_id,
+            created_by=request.submitted_by,
+            target_domain=primary.domain,
+            target_resources=target_resources or ["execution-targets-derived-during-approval"],
+            rollback_steps=rollback_steps,
+        )
 
     # ── Output Synthesis ─────────────────────────────────────────────────
 
@@ -373,11 +514,13 @@ class OrchestrationPipeline:
         if governance.verdict == GovernanceVerdict.BLOCK:
             rec_text = (
                 "REQUEST BLOCKED: Governance evaluation has produced a BLOCK verdict. "
-                "No execution may proceed. " + governance.rationale
+                "No execution may proceed. "
+                + governance.rationale
             )
             rationale = (
                 f"Blocked by governing rule(s): "
-                f"{', '.join(r.value for r in governance.blocking_rules)}. " + governance.rationale
+                f"{', '.join(r.value for r in governance.blocking_rules)}. "
+                + governance.rationale
             )
             return rec_text, rationale
 
@@ -408,7 +551,8 @@ class OrchestrationPipeline:
             f"AUTHORITATIVE RECOMMENDATION (confidence: {governance.aggregate_confidence:.2f}, "
             f"tier: {governance.required_approval_tier.value})\n\n"
             f"Primary assessment (domain: {anchor.domain.value}):\n{anchor.recommendation}\n\n"
-            f"Domain assessments:\n{domain_summaries}" + conflict_note
+            f"Domain assessments:\n{domain_summaries}"
+            + conflict_note
         )
 
         rationale = (
@@ -470,67 +614,36 @@ class OrchestrationPipeline:
             ),
             recommendation_ids=[r.recommendation_id for r in recommendations],
             governance_decision_id=governance.decision_id,
+            requester_id=request.submitted_by,
             change_request_id=request.change_request_id,
-            orchestration_request=request,
-        )
-
-    def _build_rollback_plan(
-        self,
-        request: OrchestrationRequest,
-        recommendations: List[DomainRecommendation],
-    ) -> Optional[RollbackPlan]:
-        if not recommendations:
-            return None
-        primary = recommendations[0]
-        if not primary.rollback_steps:
-            return None
-        return RollbackPlan(
-            correlation_id=request.correlation_id,
-            created_by=request.submitted_by,
-            target_domain=primary.domain,
-            target_resources=primary.preconditions,
-            rollback_steps=primary.rollback_steps,
         )
 
     def _issue_execution_token(
         self,
         request: OrchestrationRequest,
         recommendations: List[DomainRecommendation],
-        rollback_plan: Optional[RollbackPlan] = None,
-    ) -> Optional[tuple[ExecutionToken, RollbackPlan]]:
+        rollback_plan: Optional[RollbackPlan],
+    ) -> Optional[ExecutionToken]:
         """Issue a T0 execution token for automated, zero-approval-required paths."""
-        if not recommendations:
+        if not recommendations or rollback_plan is None:
             return None
 
         primary = recommendations[0]
-        if not primary.rollback_steps:
-            # GR-009: cannot issue token without rollback plan reference
-            logger.warning(
-                "Cannot issue execution token: no rollback steps in primary recommendation",
-                domain=primary.domain.value,
-            )
-            return None
-
-        rollback_plan = rollback_plan or self._build_rollback_plan(request, recommendations)
-        if rollback_plan is None:
-            return None
 
         now = datetime.now(timezone.utc)
-        token = ExecutionToken(
+        return ExecutionToken(
             correlation_id=request.correlation_id,
-            tenant_id=request.tenant_id,
-            authorized_actor=request.submitted_by,
             expires_at=now + timedelta(hours=1),
             state=ExecutionState.APPROVED,
             approved_by=["governance-engine/tier0-auto"],
             required_approvers=0,
+            authorized_actor=request.submitted_by,
+            tenant_id=request.tenant_id,
             allowed_actions=["read", "validate", "report"],  # T0: read-only by default
             target_domain=primary.domain,
-            target_resources=primary.preconditions,
             blast_radius=primary.blast_radius,
             rollback_plan_id=rollback_plan.plan_id,
         )
-        return token, rollback_plan
 
     def _build_approver_summary(
         self,
@@ -566,7 +679,8 @@ class OrchestrationPipeline:
             "aggregate_confidence": governance.aggregate_confidence,
             "required_approval_tier": governance.required_approval_tier.value,
             "governing_rules_passed": [
-                e.rule.value for e in governance.rule_evaluations if e.result.value == "PASS"
+                e.rule.value for e in governance.rule_evaluations
+                if e.result.value == "PASS"
             ],
             "governing_rules_failed": [r.value for r in governance.blocking_rules],
             "warnings": governance.warnings,

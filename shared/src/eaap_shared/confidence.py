@@ -123,7 +123,7 @@ def required_approval_tier_from_confidence(
     blast_idx = tier_order.index(max_blast_radius_tier)
     final_tier = tier_order[max(confidence_idx, blast_idx)]
 
-    conditional_override = confidence < CONFIDENCE_THRESHOLDS["proceed_automated"]
+    conditional_override = confidence < CONFIDENCE_THRESHOLDS["proceed_tier1"]
     return final_tier, conditional_override
 
 

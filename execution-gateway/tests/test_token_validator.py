@@ -48,6 +48,25 @@ class TestTokenValidator:
         # Should not raise
         self.validator.validate(token, "operator@enterprise.com", "read", "tenant-test-001")
 
+    def test_authorized_actor_mismatch_blocked(self):
+        token = make_valid_token(authorized_actor="operator@enterprise.com")
+        with pytest.raises(TokenValidationError) as exc_info:
+            self.validator.validate(token, "intruder@enterprise.com", "read")
+        assert exc_info.value.code == "ACTOR_NOT_AUTHORIZED"
+        assert exc_info.value.governing_rule.value == "GR-007"
+
+    def test_tenant_scope_mismatch_blocked(self):
+        token = make_valid_token(tenant_id="tenant-a")
+        with pytest.raises(TokenValidationError) as exc_info:
+            self.validator.validate(
+                token,
+                "operator@enterprise.com",
+                "read",
+                tenant_id="tenant-b",
+            )
+        assert exc_info.value.code == "TENANT_SCOPE_MISMATCH"
+        assert exc_info.value.governing_rule.value == "GR-007"
+
     def test_expired_token_blocked(self):
         token = make_valid_token(expires_at=datetime.now(timezone.utc) - timedelta(hours=1))
         with pytest.raises(TokenValidationError) as exc_info:

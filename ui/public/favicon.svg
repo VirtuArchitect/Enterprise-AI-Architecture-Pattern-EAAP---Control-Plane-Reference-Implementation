@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80" role="img" aria-labelledby="title desc">
+  <title id="title">EAAP Orchestrator Favicon</title>
+  <desc id="desc">A governed enterprise AI orchestrator favicon with connected control nodes and an approval check.</desc>
+  <defs>
+    <linearGradient id="panel" x1="12" y1="8" x2="68" y2="74" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#164e63"/>
+    </linearGradient>
+    <linearGradient id="node" x1="24" y1="19" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#67e8f9"/>
+      <stop offset="1" stop-color="#22c55e"/>
+    </linearGradient>
+  </defs>
+  <rect width="80" height="80" rx="18" fill="url(#panel)"/>
+  <path d="M40 20 57 30v20L40 60 23 50V30l17-10Z" fill="#0f172a" stroke="url(#node)" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M40 20v40M23 30l34 20M57 30 23 50" stroke="#cffafe" stroke-width="2.25" stroke-linecap="round" opacity=".62"/>
+  <circle cx="18" cy="19" r="6" fill="#e0f2fe" stroke="#38bdf8" stroke-width="2"/>
+  <circle cx="62" cy="19" r="6" fill="#dcfce7" stroke="#22c55e" stroke-width="2"/>
+  <circle cx="62" cy="61" r="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="2"/>
+  <path d="M24 24 34 29M56 24 47 29M56 56 47 51" stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="40" cy="40" r="10" fill="#f8fafc"/>
+  <path d="m34.5 40.2 3.6 3.5 7.6-8.1" fill="none" stroke="#0891b2" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

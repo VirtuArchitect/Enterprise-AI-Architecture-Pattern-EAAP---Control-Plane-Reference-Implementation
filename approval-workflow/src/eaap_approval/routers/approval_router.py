@@ -4,21 +4,25 @@ from __future__ import annotations
 
 from typing import List, Optional
 
+from eaap_shared.auth import (
+    TIER_PERMISSION,
+    ActorContext,
+    enforce_permission,
+    enforce_tenant,
+    require_any_permission,
+    require_permission,
+)
 from eaap_shared.db.engine import get_session_dep
 from eaap_shared.db.repositories.approval_repository import ApprovalRepository
-from eaap_shared.db.repositories.token_repository import TokenRepository
 from eaap_shared.enums import ApprovalTier
 from eaap_shared.logging import get_logger
 from eaap_shared.models import (
     ApprovalDecision,
     ApprovalRequest,
-    ExecutionToken,
     OrchestrationRequest,
     OrchestrationResponse,
-    RollbackPlan,
 )
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..workflow import ApprovalWorkflowEngine
@@ -28,29 +32,6 @@ logger = get_logger(__name__)
 _engine = ApprovalWorkflowEngine()
 
 
-class CreateApprovalPayload(BaseModel):
-    response: OrchestrationResponse
-    request: OrchestrationRequest
-
-
-class PersistApprovalPayload(BaseModel):
-    approval: ApprovalRequest
-    request: OrchestrationRequest
-    response: Optional[OrchestrationResponse] = None
-
-
-class IssueExecutionTokenResponse(BaseModel):
-    token: ExecutionToken
-    rollback_plan: RollbackPlan
-
-
-def _db_engine(session: AsyncSession) -> ApprovalWorkflowEngine:
-    return ApprovalWorkflowEngine(
-        repository=ApprovalRepository(session),
-        token_repository=TokenRepository(session),
-    )
-
-
 @router.post(
     "/",
     response_model=Optional[ApprovalRequest],
@@ -58,27 +39,16 @@ def _db_engine(session: AsyncSession) -> ApprovalWorkflowEngine:
     status_code=status.HTTP_201_CREATED,
 )
 async def create_approval(
-    payload: CreateApprovalPayload,
+    response: OrchestrationResponse,
+    request: OrchestrationRequest,
     session: AsyncSession = Depends(get_session_dep),
+    actor: ActorContext = Depends(require_permission("approval:request:create")),
 ) -> Optional[ApprovalRequest]:
-    return await _db_engine(session).create_approval_request_async(payload.response, payload.request)
-
-
-@router.post(
-    "/persist",
-    response_model=ApprovalRequest,
-    summary="Persist an approval request already created by the orchestrator",
-    status_code=status.HTTP_201_CREATED,
-)
-async def persist_approval(
-    payload: PersistApprovalPayload,
-    session: AsyncSession = Depends(get_session_dep),
-) -> ApprovalRequest:
-    return await _db_engine(session).persist_approval_request(
-        payload.approval,
-        payload.request,
-        payload.response,
-    )
+    enforce_tenant(actor, request.tenant_id)
+    approval = _engine.create_approval_request(response, request)
+    if approval:
+        await ApprovalRepository(session).save_request(approval)
+    return approval
 
 
 @router.get(
@@ -87,10 +57,19 @@ async def persist_approval(
     summary="List pending approvals",
 )
 async def list_pending(
+    tenant_id: Optional[str] = Query(None),
     tier: Optional[ApprovalTier] = Query(None),
     session: AsyncSession = Depends(get_session_dep),
+    actor: ActorContext = Depends(require_permission("approval:request:read:all")),
 ) -> List[ApprovalRequest]:
-    return await _db_engine(session).list_pending_approvals(tier)
+    enforce_tenant(actor, tenant_id)
+    if tenant_id:
+        return await ApprovalRepository(session).get_pending_by_tenant(
+            tenant_id=tenant_id,
+            tier=tier.value if tier else None,
+        )
+    persisted = await ApprovalRepository(session).get_pending(tier.value if tier else None)
+    return persisted or _engine.get_pending_approvals(tier)
 
 
 @router.post(
@@ -102,9 +81,22 @@ async def decide(
     approval_id: str,
     decision: ApprovalDecision,
     session: AsyncSession = Depends(get_session_dep),
+    actor: ActorContext = Depends(require_any_permission(
+        "approval:request:decide:tier1",
+        "approval:request:decide:tier2",
+        "approval:request:decide:tier3",
+    )),
 ) -> ApprovalRequest:
     try:
-        updated = await _db_engine(session).process_decision_async(approval_id, decision)
+        repo = ApprovalRepository(session)
+        stored = await repo.get_request(approval_id)
+        if stored:
+            enforce_tenant(actor, await repo.get_tenant_for_request(approval_id))
+            enforce_permission(actor, TIER_PERMISSION.get(stored.tier.value, "approval:request:decide:tier3"))
+            if decision.decided_by != actor.subject:
+                decision = decision.model_copy(update={"decided_by": actor.subject})
+            return await repo.record_decision(approval_id, decision)
+        updated = _engine.process_decision(approval_id, decision)
         return updated
     except ValueError as exc:
         raise HTTPException(
@@ -121,8 +113,17 @@ async def decide(
 async def get_approval(
     approval_id: str,
     session: AsyncSession = Depends(get_session_dep),
+    actor: ActorContext = Depends(require_permission("approval:request:read:all")),
 ) -> ApprovalRequest:
-    approval = await _db_engine(session).get_approval_request(approval_id)
+    repo = ApprovalRepository(session)
+    stored = await repo.get_request(approval_id)
+    if stored:
+        enforce_tenant(actor, await repo.get_tenant_for_request(approval_id))
+        return stored
+
+    from ..workflow import _pending_approvals
+
+    approval = _pending_approvals.get(approval_id)
     if not approval:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -132,34 +133,12 @@ async def get_approval(
 
 
 @router.post(
-    "/{approval_id}/issue-execution-token",
-    response_model=IssueExecutionTokenResponse,
-    summary="Issue an execution token for a fully approved request",
-)
-async def issue_execution_token(
-    approval_id: str,
-    session: AsyncSession = Depends(get_session_dep),
-) -> IssueExecutionTokenResponse:
-    try:
-        token, rollback_plan = await _db_engine(session).issue_execution_token_for_approval_id(
-            approval_id
-        )
-        return IssueExecutionTokenResponse(token=token, rollback_plan=rollback_plan)
-    except ValueError as exc:
-        status_code = (
-            status.HTTP_404_NOT_FOUND
-            if "not found" in str(exc)
-            else status.HTTP_400_BAD_REQUEST
-        )
-        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
-
-
-@router.post(
     "/admin/expire-stale",
     summary="Expire all stale pending approvals (scheduled maintenance)",
 )
 async def expire_stale(
-    session: AsyncSession = Depends(get_session_dep),
+    actor: ActorContext = Depends(require_permission("approval:request:expire")),
 ) -> dict:
-    count = await _db_engine(session).expire_stale_async()
+    count = _engine.expire_stale()
+    logger.info("Expired stale approval requests", count=count, actor=actor.subject)
     return {"expired_count": count}

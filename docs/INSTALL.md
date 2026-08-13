@@ -1,236 +1,299 @@
-# EAAP Control Plane — Installation Guide
+# EAAP Control Plane - Installation Guide
 
-**Version:** 1.0  
-**Platform:** Linux, macOS, Windows (WSL2 or PowerShell)  
-**Date:** 2026-05-16
+**Version:** 1.2  
+**Platform:** Linux, macOS, Windows PowerShell, Git Bash, or WSL2  
+**Updated:** 2026-05-27
 
----
+This guide describes the supported ways to install and verify the EAAP Control Plane reference implementation.
 
-## Contents
+## Prerequisites
 
-1. [Prerequisites](#1-prerequisites)
-2. [Get the Code](#2-get-the-code)
-3. [Track A — Tests and Example Workflow (no Docker)](#track-a--tests-and-example-workflow-no-docker)
-4. [Track B — Full Platform Stack (Docker Compose)](#track-b--full-platform-stack-docker-compose)
-5. [Track C — Kubernetes Production Deployment](#track-c--kubernetes-production-deployment)
-6. [Track D — UI Development](#track-d--ui-development)
-7. [Air-Gapped Installation](#air-gapped-installation)
-8. [Verify the Installation](#verify-the-installation)
-9. [Troubleshooting](#troubleshooting)
+Required for local Python:
 
----
-
-## 1. Prerequisites
-
-### Required for all tracks
-
-| Tool | Minimum Version | Check |
-|------|----------------|-------|
+| Tool | Minimum | Check |
+|------|---------|-------|
 | Python | 3.12 | `python --version` |
-| pip | 23.0 | `pip --version` |
+| pip | 23.0 | `python -m pip --version` |
+| Git | Any current version | `git --version` |
 
-### Required for Track B (Docker stack)
+Required for Docker Compose:
 
-| Tool | Minimum Version | Check |
-|------|----------------|-------|
+| Tool | Minimum | Check |
+|------|---------|-------|
 | Docker | 24.0 | `docker --version` |
-| Docker Compose | 2.20 (V2) | `docker compose version` |
+| Docker Compose | 2.20 | `docker compose version` |
 
-> **Windows:** Use Docker Desktop with WSL2 backend, or install Docker in WSL2 directly.
+Required for UI development:
 
-### Required for Track C (Kubernetes)
-
-| Tool | Minimum Version | Check |
-|------|----------------|-------|
-| kubectl | 1.28 | `kubectl version --client` |
-| kustomize | 5.0 (or kubectl built-in) | `kubectl kustomize --help` |
-
-### Required for Track D (UI)
-
-| Tool | Minimum Version | Check |
-|------|----------------|-------|
+| Tool | Minimum | Check |
+|------|---------|-------|
 | Node.js | 20 LTS | `node --version` |
 | npm | 9.0 | `npm --version` |
 
----
+The Kubernetes manifests are currently a partial scaffold for orchestrator and governance only. Use Docker Compose for a complete local platform stack.
 
-## 2. Get the Code
+## Get the Code
 
 ```bash
-# Clone or copy the repository
-git clone <your-repo-url> eaap-control-plane
+git clone --recurse-submodules <your-repo-url> eaap-control-plane
 cd eaap-control-plane
-
-# Verify you are in the correct directory
-ls
-# You should see: shared/ orchestrator/ governance/ execution-gateway/
-#                 agents/ audit/ approval-workflow/ policy-engine/
-#                 evidence-engine/ ui/ docs/ deployments/ docker-compose.yml
 ```
 
----
-
-## Track A — Tests and Example Workflow (no Docker)
-
-This track runs the governance engine tests and the Nutanix orchestration workflow locally.
-**No Docker or external services required.**
-
-### Step 1 — Install Python dependencies
+If you already cloned without submodules:
 
 ```bash
-# From the eaap-control-plane/ directory:
-
-# Option 1: Install from requirements-dev.txt (fastest)
-pip install -r requirements-dev.txt
-
-# Option 2: Install each service package in editable mode
-pip install -e shared/
-pip install -e governance/
-pip install -e orchestrator/
-pip install -e execution-gateway/
-pip install -e agents/
-pip install -e audit/
-pip install -e approval-workflow/
-pip install -e policy-engine/
+git submodule update --init --recursive
 ```
 
-> **Windows note:** If you see `pip: command not found`, use `python -m pip` instead.
-> If you use a virtual environment (recommended):
-> ```
-> python -m venv .venv
-> .venv\Scripts\activate     # Windows
-> source .venv/bin/activate  # Linux/macOS
-> pip install -r requirements-dev.txt
-> ```
+## Track A - Local Python
 
-### Step 2 — Run the test suite
+This track runs the Python services, tests, and example workflow without Docker.
+
+### 1. Create a Virtual Environment
+
+PowerShell:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+```
+
+Git Bash, Linux, macOS, or WSL2:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+```
+
+### 2. Install Core Packages
+
+Recommended:
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m pip install -e shared/
+python -m pip install -e governance/
+python -m pip install -e orchestrator/
+python -m pip install -e execution-gateway/
+python -m pip install -e agents/
+python -m pip install -e audit/
+python -m pip install -e approval-workflow/
+python -m pip install -e policy-engine/
+python -m pip install -e evidence-engine/
+```
+
+Using `make`:
+
+```bash
+make install
+```
+
+Evidence Engine dependencies are heavier because they include vector retrieval and
+embedding support. If you are working only on orchestration logic, you can defer
+the `evidence-engine/` install until you need RAG grounding locally.
+
+Optional SDK package:
+
+```bash
+python -m pip install -e sdk/src/eaap_sdk/
+```
+
+Or:
+
+```bash
+make install-full
+```
+
+`evidence-engine/` pulls vector/RAG dependencies such as `sentence-transformers`, so keep it optional unless you need evidence retrieval locally.
+
+### 3. Run Tests
 
 ```bash
 python -m pytest -v
 ```
 
-Expected output:
-```
-governance/tests/test_governance_engine.py::TestGR001::test_passes_with_valid_request PASSED
-...
-execution-gateway/tests/test_token_validator.py::TestTokenValidator::test_completed_token_idempotency_blocked PASSED
-approval-workflow/tests/test_approval_execution_token.py::test_approved_request_issues_scoped_execution_token PASSED
+Expected current result:
 
-36 passed in 0.7s
+```text
+38 passed
 ```
 
-All 36 tests must pass before proceeding.
-
-### Step 3 — Run the example orchestration workflow
+Equivalent `make` command:
 
 ```bash
-# Windows PowerShell
-$env:PYTHONIOENCODING="utf-8"; python examples/workflows/nutanix_cluster_expansion.py
+make test
+```
 
-# Linux / macOS / WSL2
+Focused test targets:
+
+```bash
+make test-gov
+make test-gw
+make test-approval
+make test-orchestrator
+```
+
+### 4. Run the Example Workflow
+
+PowerShell:
+
+```powershell
+$env:PYTHONIOENCODING="utf-8"
+python examples/workflows/nutanix_cluster_expansion.py
+```
+
+Git Bash, Linux, macOS, or WSL2:
+
+```bash
 PYTHONIOENCODING=utf-8 python examples/workflows/nutanix_cluster_expansion.py
 ```
 
 Expected output includes:
-- All 11 governing rules evaluated (GR-001 to GR-011)
-- GR-009 correctly blocks (no rollback plan provided — correct behaviour)
-- CAB integration payload generated for CHG0012345
-- Structured approver summary
 
-Track A is complete. The core governance, orchestration, and execution gateway are working.
+- All 11 governing rules evaluated.
+- GR-009 passes because the orchestrator derives a rollback plan before governance evaluation.
+- The request escalates according to confidence/approval tier rules.
+- A CAB integration payload is generated for the sample change request.
 
----
+## Track B - Docker Compose Full Stack
 
-## Track B — Full Platform Stack (Docker Compose)
+This track starts PostgreSQL, NATS, Qdrant, Vault, Prometheus, Grafana, OpenTelemetry Collector, and the four implemented EAAP services:
 
-This track starts all services: orchestrator, governance, execution gateway, audit service,
-PostgreSQL, NATS, Qdrant, Vault, Prometheus, Grafana, and the OpenTelemetry collector.
+- Orchestrator: `http://localhost:8000`
+- Governance: `http://localhost:8001`
+- Execution Gateway: `http://localhost:8002`
+- Audit: `http://localhost:8003`
 
-### Step 1 — Configure environment
+### 1. Configure Environment
 
 ```bash
-# Copy the example environment file
 cp .env.example .env
 ```
 
-Open `.env` and set the following secrets (everything else can stay as default for dev):
+On PowerShell:
 
-```bash
-# Required: change these values
+```powershell
+Copy-Item .env.example .env
+```
+
+Edit `.env` and change at least:
+
+```text
 POSTGRES_PASSWORD=choose-a-strong-password
 VAULT_DEV_TOKEN=choose-a-vault-dev-token
 JWT_SECRET_KEY=choose-a-long-random-string
-
-# Optional: AI/LLM provider (leave empty to run without LLM in Phase 1)
-ANTHROPIC_API_KEY=
-# For air-gapped / local LLM:
-# LLM_PROVIDER=ollama
-# OLLAMA_BASE_URL=http://localhost:11434
+EAAP_SERVICE_TOKEN=choose-a-long-random-service-token
+GRAFANA_PASSWORD=choose-a-grafana-password
 ```
 
-> **Security:** Never commit `.env` to version control. It is in `.gitignore`.
+LLM variables can remain empty for the current deterministic Phase 1 flow.
 
-### Step 2 — Start infrastructure first
+Optional real domain agent delegation:
+
+```text
+EAAP_DOMAIN_AGENT_ENDPOINTS={"vmware":"http://vmware-agent:8080/recommend","netapp":"http://netapp-agent:8080/recommend","commvault":"http://commvault-agent:8080/recommend"}
+EAAP_DOMAIN_AGENT_TIMEOUT_SECONDS=10
+EAAP_AGENT_INSTRUCTION_DIR=./agents/instructions
+```
+
+For your local instruction library on Windows, set:
+
+```text
+EAAP_AGENT_INSTRUCTION_DIR=C:/Users/john/OneDrive/00 Personal/AI PoC Rheinmetall/Instructions
+```
+
+Each configured agent must accept `POST /recommend` with:
+
+```json
+{
+  "domain": "vmware",
+  "request": {
+    "submitted_by": "operator@enterprise.com",
+    "tenant_id": "tenant-default",
+    "intent": "..."
+  }
+}
+```
+
+The agent must return a canonical `DomainRecommendation`, either directly or
+inside `{ "recommendation": { ... } }`. The `domain` and `correlation_id` in the
+returned recommendation must match the request. If no endpoints are configured,
+the orchestrator uses deterministic local stubs. If endpoints are configured but
+a requested domain has no endpoint, orchestration fails closed.
+
+The Docker Compose stack includes the bundled EAAP agent service:
+
+| Service | URL | Purpose |
+|---------|-----|---------|
+| Domain Agents | http://localhost:8010 | 12 EAAP domain agents exposed through `/recommend` |
+| Approval Workflow | http://localhost:8004 | Persistent approval queue and approver decisions |
+| Policy Engine | http://localhost:8005 | Organisational policy evaluation wired into orchestration |
+| Evidence Engine | http://localhost:8006 | Qdrant-backed evidence retrieval and ingestion |
+
+By default, Docker maps all built-in domains to:
+
+```text
+http://eaap-agents:8010/recommend
+```
+
+The instruction files are mounted read-only into the container and recorded as
+metadata on each recommendation. The full prompt text is not copied into the
+recommendation response.
+
+### 2. Start the Stack
 
 ```bash
-docker compose up -d postgres nats qdrant vault
+docker compose up -d --build
 ```
 
-Wait approximately 30 seconds for all health checks to pass:
+Or:
+
+```bash
+make up
+```
+
+### 3. Verify Health
 
 ```bash
 docker compose ps
+curl http://localhost:8000/health
+curl http://localhost:8001/health
+curl http://localhost:8002/health
+curl http://localhost:8003/health
+curl http://localhost:8004/health
+curl http://localhost:8005/health
+curl http://localhost:8006/health
 ```
 
-All four services should show `healthy` in the Status column.
-If any show `starting`, wait 15 more seconds and check again.
+Each health endpoint should return `status: healthy`.
 
-### Step 3 — Initialise the database
+The PostgreSQL schema is initialized automatically from:
 
-The PostgreSQL schema is applied automatically on first start via the init script at
-`deployments/docker/postgres/init.sql`.
+```text
+deployments/docker/postgres/init.sql
+```
 
-Verify:
+Verify tables:
+
 ```bash
 docker compose exec postgres psql -U eaap -d eaap -c "\dt"
 ```
 
-Expected: 7 tables listed (audit_events, orchestration_requests, orchestration_responses,
-governance_decisions, execution_tokens, rollback_plans, approval_requests).
+Expected tables:
 
-### Step 4 — Start the EAAP services
+- `audit_events`
+- `orchestration_requests`
+- `orchestration_responses`
+- `governance_decisions`
+- `execution_tokens`
+- `rollback_plans`
+- `approval_requests`
 
-```bash
-docker compose up -d eaap-orchestrator eaap-governance eaap-execution-gateway eaap-audit
-```
-
-Wait ~30 seconds, then verify all four services are healthy:
-
-```bash
-curl http://localhost:8000/health   # Orchestrator
-curl http://localhost:8001/health   # Governance
-curl http://localhost:8002/health   # Execution Gateway
-curl http://localhost:8003/health   # Audit
-```
-
-Each should return:
-```json
-{"service": "eaap-orchestrator", "version": "1.0.0", "status": "healthy", ...}
-```
-
-### Step 5 — Start observability
+### 4. Live API Test
 
 ```bash
-docker compose up -d prometheus grafana otel-collector
-```
-
-### Step 6 — Verify the full stack
-
-```bash
-# All containers should show healthy
-docker compose ps
-
-# Run a live API test against the orchestrator
 curl -X POST http://localhost:8000/v1/orchestrate/ \
   -H "Content-Type: application/json" \
   -d '{
@@ -244,287 +307,245 @@ curl -X POST http://localhost:8000/v1/orchestrate/ \
   }'
 ```
 
-The response will include `"governance"` with `"verdict"` and all 11 governing rule evaluations.
+The response should include a governance verdict and all 11 rule evaluations.
 
-### Step 7 — Access the dashboards
-
-| Service | URL | Credentials |
-|---------|-----|-------------|
-| Orchestrator API docs | http://localhost:8000/docs | — |
-| Governance API docs | http://localhost:8001/docs | — |
-| Prometheus | http://localhost:9090 | — |
-| Grafana | http://localhost:3001 | admin / (value of GRAFANA_PASSWORD in .env) |
-| Vault | http://localhost:8200 | Token: (value of VAULT_DEV_TOKEN in .env) |
-
-### Stopping the stack
+Search persisted orchestration history:
 
 ```bash
-# Stop all containers, preserve data volumes
-docker compose down
+curl "http://localhost:8000/v1/orchestrate?tenant_id=tenant-demo&q=CHG0012345"
+```
 
-# Stop and remove all data (full reset)
+Retrieve a persisted result:
+
+```bash
+curl "http://localhost:8000/v1/orchestrate/<correlation_id>?tenant_id=tenant-demo"
+```
+
+The UI History Search view uses these endpoints to search by correlation ID,
+change request, user, intent text, decision, or governance verdict.
+
+### 5. Useful URLs
+
+| Service | URL | Notes |
+|---------|-----|-------|
+| Orchestrator API docs | http://localhost:8000/docs | Swagger UI |
+| Governance API docs | http://localhost:8001/docs | Swagger UI |
+| Execution Gateway API docs | http://localhost:8002/docs | Swagger UI |
+| Audit API docs | http://localhost:8003/docs | Swagger UI |
+| Prometheus | http://localhost:9090 | Metrics |
+| Grafana | http://localhost:3001 | `admin` / `GRAFANA_PASSWORD` |
+| Vault | http://localhost:8200 | `VAULT_DEV_TOKEN` |
+| NATS monitoring | http://localhost:8222 | JetStream monitoring |
+
+### 6. Runtime Settings
+
+The operator UI includes a Settings page at:
+
+```text
+http://localhost:3000/settings
+```
+
+The Settings page combines:
+
+- browser-local operator defaults such as tenant, user, default environment, default urgency, approval filter, and history result limit
+- sub-sections for Configuration, Operator Defaults, Enterprise Ecosystem, Services, Identity, RBAC, ITSM, Evidence, and Vendors
+- read-only runtime diagnostics from the orchestrator at `GET /v1/settings/runtime`
+- masked secret status for database, JWT, ServiceNow, Jira, and Qdrant credentials
+- enterprise ecosystem visibility for ServiceNow, Jira, SIEM, CMDB, PAM, secrets manager, GitOps, CI/CD, monitoring, evidence store, NATS, and vendor telemetry
+- per-integration edit forms backed by `PUT /v1/settings/integrations/{integration_id}`
+
+Secret values are never returned to the UI. Only configured/unset status is shown.
+Secret inputs are write-only: leave a configured secret blank to keep the existing value.
+
+### 7. Stop or Reset
+
+```bash
+docker compose down
+```
+
+Full reset, including volumes:
+
+```bash
 docker compose down -v
 ```
 
----
+## Track C - UI Development
 
-## Track C — Kubernetes Production Deployment
-
-### Prerequisites
-
-- A running Kubernetes cluster (1.28+)
-- `kubectl` configured and pointing at the target cluster
-- Container images built and pushed to a registry accessible by the cluster
-
-### Step 1 — Build and push images
+The UI is a Vite/React app.
 
 ```bash
-# Build all service images
-docker build -f deployments/docker/Dockerfile.orchestrator -t your-registry/eaap-orchestrator:1.0.0 .
-docker build -f deployments/docker/Dockerfile.governance -t your-registry/eaap-governance:1.0.0 .
-docker build -f deployments/docker/Dockerfile.gateway -t your-registry/eaap-gateway:1.0.0 .
-docker build -f deployments/docker/Dockerfile.audit -t your-registry/eaap-audit:1.0.0 .
-
-# Push to registry
-docker push your-registry/eaap-orchestrator:1.0.0
-docker push your-registry/eaap-governance:1.0.0
-```
-
-### Step 2 — Create the namespace and secrets
-
-```bash
-# Create namespace
-kubectl apply -f deployments/kubernetes/base/namespace.yaml
-
-# Create secrets (replace values)
-kubectl create secret generic eaap-secrets \
-  --namespace eaap \
-  --from-literal=POSTGRES_PASSWORD=<your-password> \
-  --from-literal=JWT_SECRET_KEY=<your-jwt-secret> \
-  --from-literal=VAULT_URL=<your-vault-url> \
-  --from-literal=DATABASE_URL=<your-db-url>
-```
-
-### Step 3 — Deploy with kustomize
-
-```bash
-# Development overlay (2 replicas)
-kubectl apply -k deployments/kubernetes/overlays/dev/
-
-# Production overlay (3 replicas, WARNING log level)
-kubectl apply -k deployments/kubernetes/overlays/prod/
-```
-
-### Step 4 — Verify pods
-
-```bash
-kubectl get pods -n eaap
-kubectl get services -n eaap
-
-# Check orchestrator health
-kubectl port-forward svc/eaap-orchestrator 8000:8000 -n eaap
-curl http://localhost:8000/health
-```
-
----
-
-## Track D — UI Development
-
-### Step 1 — Install Node.js dependencies
-
-```bash
-cd ui/
+cd ui
 npm install
-```
-
-### Step 2 — Start the development server
-
-```bash
-# The UI development server proxies API calls to the backend services.
-# Requires Track B services to be running (ports 8000, 8003, 8004).
 npm run dev
 ```
 
-The UI is available at http://localhost:3000.
+The UI runs at:
 
-### Step 3 — Build for production
+```text
+http://localhost:3000
+```
+
+Build:
 
 ```bash
 npm run build
-# Output in ui/dist/ — serve with any static file server or nginx
 ```
 
----
+## Track D - Kubernetes Scaffold
+
+The Kubernetes manifests provide a complete platform scaffold for the EAAP
+control-plane services and local stateful dependencies:
+
+- orchestrator, governance, execution gateway, audit, approval workflow, policy engine, evidence engine, and agents
+- PostgreSQL, NATS, Qdrant, Vault, and Prometheus
+- shared ConfigMap, example Secret, service health probes, and namespace NetworkPolicy
+
+Treat these manifests as a production-starting scaffold. Before live production
+use, replace `secret.example.yaml`, configure your storage classes, set the
+production DNS name and certificate issuer, and integrate your enterprise secret
+manager or Vault injector.
+
+The base overlay keeps `EAAP_ENV=development` and `EAAP_RBAC_MODE=advisory`
+for local/platform validation. Production-like values of `EAAP_ENV`
+(`prod`, `production`, `stage`, `staging`, or `uat`) default RBAC to enforcing
+when `EAAP_RBAC_MODE` is not explicitly set. In enforcing mode, requests must
+provide a verified bearer JWT, trusted proxy identity headers, or a valid
+`X-EAAP-Service`/`X-EAAP-Service-Token` pair for service-to-service calls.
+
+The production overlay sets `EAAP_ENV=production`, `EAAP_RBAC_MODE=enforcing`,
+enables trusted proxy identity headers, sets `EAAP_SECRET_STORAGE_MODE=vault`,
+and includes an nginx/cert-manager mTLS ingress scaffold. Replace
+`eaap.example.com`, `enterprise-ca`, and `eaap-client-ca` with site-owned values
+before applying to a real cluster. It also sets `EVIDENCE_REQUIRE_SIGNATURE=true`,
+so production evidence ingestion requires `EVIDENCE_INGESTION_SIGNING_KEY` and
+signed document provenance.
+
+Current production overlay:
+
+```bash
+kubectl apply -k deployments/kubernetes/overlays/prod/
+```
+
+Base deploy:
+
+```bash
+kubectl apply -k deployments/kubernetes/base/
+```
 
 ## Air-Gapped Installation
 
-For environments with no internet access:
-
-### Python packages
+Python packages:
 
 ```bash
-# On an internet-connected machine, download all wheels:
-pip download -r requirements-dev.txt -d ./offline-packages/
-pip download pydantic structlog fastapi uvicorn pytest pytest-asyncio -d ./offline-packages/
-
-# Transfer offline-packages/ to the air-gapped machine, then:
-pip install --no-index --find-links ./offline-packages/ -r requirements-dev.txt
+python -m pip download -r requirements-dev.txt -d offline-packages/
+python -m pip download -e shared/ -e governance/ -e orchestrator/ -e execution-gateway/ \
+  -e agents/ -e audit/ -e approval-workflow/ -e policy-engine/ -d offline-packages/
 ```
 
-### Docker images
+Install offline:
 
 ```bash
-# On internet-connected machine:
-docker compose pull
-docker save $(docker compose config --images | tr '\n' ' ') | gzip > eaap-images.tar.gz
+python -m pip install --no-index --find-links offline-packages/ -r requirements-dev.txt
+python -m pip install --no-index --find-links offline-packages/ -e shared/ -e governance/ \
+  -e orchestrator/ -e execution-gateway/ -e agents/ -e audit/ -e approval-workflow/ -e policy-engine/
+```
 
-# Transfer and load on air-gapped machine:
+Docker images:
+
+```bash
+docker compose pull
+docker compose build
+docker save $(docker compose config --images | tr '\n' ' ') | gzip > eaap-images.tar.gz
+```
+
+Load offline:
+
+```bash
 docker load < eaap-images.tar.gz
 ```
 
-### Local LLM (replaces Anthropic API)
+For local/offline LLM experiments:
 
-```bash
-# In .env, set:
+```text
 LLM_PROVIDER=ollama
 OLLAMA_BASE_URL=http://localhost:11434
-
-# Pull model once (on internet), save and transfer:
-ollama pull mistral
 ```
-
----
-
-## Verify the Installation
-
-Run these checks in order. Each must pass before the next.
-
-```bash
-# 1. Python syntax check (all 77 Python files)
-python -c "
-import ast, os, sys
-errors = []
-for root, dirs, files in os.walk('.'):
-    dirs[:] = [d for d in dirs if d not in ('__pycache__', '.venv', 'node_modules')]
-    for f in files:
-        if f.endswith('.py'):
-            try:
-                ast.parse(open(os.path.join(root, f), encoding='utf-8').read())
-            except SyntaxError as e:
-                errors.append(str(e))
-print(f'{len(errors)} syntax errors' if errors else 'All files OK')
-"
-
-# 2. Unit tests (28 tests, no Docker required)
-python -m pytest -v
-
-# 3. Example orchestration workflow
-PYTHONIOENCODING=utf-8 python examples/workflows/nutanix_cluster_expansion.py
-
-# 4. Docker stack health (requires Track B)
-curl -sf http://localhost:8000/health && echo "Orchestrator OK"
-curl -sf http://localhost:8001/health && echo "Governance OK"
-curl -sf http://localhost:8002/health && echo "Gateway OK"
-curl -sf http://localhost:8003/health && echo "Audit OK"
-
-# 5. Live API test (requires Track B)
-curl -s -X POST http://localhost:8000/v1/orchestrate/ \
-  -H "Content-Type: application/json" \
-  -d '{"submitted_by":"test","tenant_id":"test","intent":"test kubernetes cluster health check","context":{"accountability_d2_owner":"ops"}}' \
-  | python -m json.tool | grep '"verdict"'
-```
-
----
 
 ## Troubleshooting
 
 ### `ModuleNotFoundError: No module named 'eaap_shared'`
 
-The shared library is not installed. Run:
-```bash
-pip install -e shared/
-```
-
-### `ModuleNotFoundError: No module named 'eaap_governance'`
+Install the local packages:
 
 ```bash
-pip install -e governance/
+python -m pip install -e shared/
 ```
 
-### Tests collect but fail with import errors
+### `ModuleNotFoundError: No module named 'pydantic'` or `structlog`
 
-Install all service packages in editable mode (see Track A, Step 1, Option 2).
+Install dev dependencies inside the active environment:
 
-### `UnicodeEncodeError` on Windows when running the example
+```bash
+python -m pip install -r requirements-dev.txt
+```
+
+Make sure `python` and `python -m pip` point to the same virtual environment:
+
+```bash
+python -c "import sys; print(sys.executable)"
+python -m pip --version
+```
+
+### PowerShell cannot run `Activate.ps1`
+
+Use:
 
 ```powershell
-$env:PYTHONIOENCODING="utf-8"
-python examples/workflows/nutanix_cluster_expansion.py
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\.venv\Scripts\Activate.ps1
 ```
 
-### `docker: 'compose' is not a docker command`
+### `make` is not available on Windows
 
-You have Docker Compose V1 (the `docker-compose` binary). Either upgrade to Docker Desktop (which includes V2) or replace `docker compose` with `docker-compose` in all commands.
+Run the `python -m pip`, `python -m pytest`, and `docker compose` commands directly, or use Git Bash/WSL2.
 
-### PostgreSQL container exits immediately
+### Docker services are unhealthy
 
-Check for a port conflict:
+Check logs:
+
 ```bash
 docker compose logs postgres
-# Common cause: another PostgreSQL instance is using port 5432
-# Fix: change the host port in docker-compose.yml from "5432:5432" to "5433:5432"
+docker compose logs eaap-orchestrator
 ```
 
-### `docker compose up` hangs on image pull
+Common causes:
 
-You are behind a proxy or in an air-gapped environment. See [Air-Gapped Installation](#air-gapped-installation).
+- Port conflict on `5432`, `8000`, `8001`, `8002`, `8003`, `8200`, `9090`, or `3001`.
+- Docker Desktop is not running.
+- `.env` contains malformed values with spaces or shell-breaking characters.
 
-### NATS health check fails
+### Grafana has no data
 
-NATS JetStream requires a volume mount. Verify the `nats-data` volume was created:
-```bash
-docker volume ls | grep nats
+Prometheus/Grafana are wired in Docker Compose, but service `/metrics` instrumentation is still lightweight in this phase. Confirm Prometheus targets first:
+
+```text
+http://localhost:9090/targets
 ```
-
-### Vault is unhealthy
-
-Vault in dev mode starts unsealed. Check:
-```bash
-docker compose logs vault
-# If "Error initialising vault": the VAULT_DEV_TOKEN value in .env may be malformed
-# (must not contain spaces or special characters that break shell evaluation)
-```
-
-### Grafana shows "No data"
-
-Prometheus must be scraping the services. Verify:
-1. EAAP services expose `/metrics` (requires `prometheus-fastapi-instrumentator` to be installed — it is optional in Phase 1)
-2. The `eaap-orchestrator`, `eaap-governance` hostnames are resolvable from the `prometheus` container (all services must be on the same Docker network — `eaap-internal`)
-
----
 
 ## Quick Reference
 
 ```bash
-# Run tests only (no Docker)
-python -m pytest -v
-
-# Run example workflow
+# Local install
+python -m venv .venv
+source .venv/bin/activate
+make install
+make test
 PYTHONIOENCODING=utf-8 python examples/workflows/nutanix_cluster_expansion.py
 
-# Start full stack
-docker compose up -d
-
-# View EAAP service logs
-docker compose logs -f eaap-orchestrator eaap-governance
-
-# Stop everything
+# Docker
+cp .env.example .env
+docker compose up -d --build
+docker compose ps
+docker compose logs -f eaap-orchestrator eaap-governance eaap-execution-gateway eaap-audit eaap-approval-workflow eaap-policy-engine eaap-evidence-engine eaap-agents
 docker compose down
-
-# Full reset (deletes all data)
-docker compose down -v
-
-# API documentation
-open http://localhost:8000/docs   # Orchestrator
-open http://localhost:8001/docs   # Governance
 ```

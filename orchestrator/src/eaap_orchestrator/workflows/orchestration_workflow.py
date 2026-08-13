@@ -27,13 +27,11 @@ TASK_QUEUE = "eaap-orchestration"
 
 # ── Temporal Activities ───────────────────────────────────────────────────
 
-
 async def classify_intent_activity(request_json: str) -> list:
     """Temporal activity: classify intent and return domain list."""
     from eaap_orchestrator.pipelines.orchestration_pipeline import OrchestrationPipeline
-
     request = OrchestrationRequest.model_validate_json(request_json)
-    pipeline = OrchestrationPipeline()
+    pipeline = OrchestrationPipeline.from_environment()
     domains = pipeline._classify_intent(request)
     return [d.value for d in domains]
 
@@ -42,10 +40,9 @@ async def delegate_domains_activity(request_json: str, domain_values: list) -> l
     """Temporal activity: delegate to domain agents and return recommendations."""
     from eaap_orchestrator.pipelines.orchestration_pipeline import OrchestrationPipeline
     from eaap_shared.enums import DomainType
-
     request = OrchestrationRequest.model_validate_json(request_json)
     domains = [DomainType(d) for d in domain_values]
-    pipeline = OrchestrationPipeline()
+    pipeline = OrchestrationPipeline.from_environment()
     recs = await pipeline._delegate_to_domains(request, domains)
     return [r.model_dump_json() for r in recs]
 
@@ -54,7 +51,6 @@ async def evaluate_governance_activity(request_json: str, recs_json: list) -> st
     """Temporal activity: run governance engine and return decision JSON."""
     from eaap_governance.engine import GovernanceEngine
     from eaap_shared.models import DomainRecommendation
-
     request = OrchestrationRequest.model_validate_json(request_json)
     recs = [DomainRecommendation.model_validate_json(r) for r in recs_json]
     engine = GovernanceEngine()
@@ -77,7 +73,6 @@ async def wait_for_approval_activity(approval_id: str, timeout_seconds: int) -> 
 
 
 # ── Temporal Workflow ─────────────────────────────────────────────────────
-
 
 class EAAPOrchestrationWorkflow:
     """Durable EAAP orchestration workflow.
@@ -124,14 +119,13 @@ class EAAPOrchestrationWorkflow:
             )
 
             from eaap_shared.models import GovernanceDecision
-
             decision = GovernanceDecision.model_validate_json(decision_json)
 
             # Step 4: Approval wait (if needed)
             if decision.verdict != GovernanceVerdict.BLOCK:
                 if decision.required_approval_tier != ApprovalTier.TIER_0:
                     tier_timeouts = {
-                        ApprovalTier.TIER_1: 86400,  # 24h
+                        ApprovalTier.TIER_1: 86400,   # 24h
                         ApprovalTier.TIER_2: 172800,  # 48h
                         ApprovalTier.TIER_3: 259200,  # 72h
                     }
@@ -150,9 +144,8 @@ class EAAPOrchestrationWorkflow:
         except ImportError:
             # Temporal not installed - fall back to direct pipeline execution
             from eaap_orchestrator.pipelines.orchestration_pipeline import OrchestrationPipeline
-
             request = OrchestrationRequest.model_validate_json(request_json)
-            pipeline = OrchestrationPipeline()
+            pipeline = OrchestrationPipeline.from_environment()
             response = await pipeline.execute(request)
             return response.model_dump_json()
 

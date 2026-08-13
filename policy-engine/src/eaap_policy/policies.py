@@ -7,7 +7,11 @@ violations or warnings to the governance decision.
 
 from __future__ import annotations
 
+import json
+import os
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from pathlib import Path
 from typing import List, Optional
 
 from eaap_shared.enums import BlastRadius
@@ -15,6 +19,57 @@ from eaap_shared.logging import get_logger
 from eaap_shared.models import DomainRecommendation, OrchestrationRequest, PolicyViolation
 
 logger = get_logger(__name__)
+
+
+@dataclass(frozen=True)
+class PolicyPack:
+    """Site-selectable policy bundle and version marker."""
+
+    pack_id: str
+    version: str
+    rules: set[str]
+    strict_change_request: bool = False
+
+
+POLICY_PACKS = {
+    "balanced": PolicyPack(
+        pack_id="balanced",
+        version="2026.08-balanced",
+        rules={"POL-001", "POL-002", "POL-003"},
+        strict_change_request=False,
+    ),
+    "strict": PolicyPack(
+        pack_id="strict",
+        version="2026.08-strict",
+        rules={"POL-001", "POL-002", "POL-003"},
+        strict_change_request=True,
+    ),
+    "autopilot": PolicyPack(
+        pack_id="autopilot",
+        version="2026.08-autopilot",
+        rules={"POL-001", "POL-002"},
+        strict_change_request=False,
+    ),
+}
+
+
+def load_policy_pack() -> PolicyPack:
+    """Load policy pack selection from JSON file or built-in pack id."""
+
+    pack_file = os.getenv("EAAP_POLICY_PACK_FILE", "").strip()
+    if pack_file:
+        payload = json.loads(Path(pack_file).read_text(encoding="utf-8"))
+        return PolicyPack(
+            pack_id=payload["pack_id"],
+            version=payload["version"],
+            rules=set(payload.get("rules", [])),
+            strict_change_request=bool(payload.get("strict_change_request", False)),
+        )
+    pack_id = os.getenv("EAAP_POLICY_PACK", "balanced").strip().lower()
+    if pack_id not in POLICY_PACKS:
+        logger.warning("Unknown EAAP_POLICY_PACK; falling back to balanced", pack_id=pack_id)
+        pack_id = "balanced"
+    return POLICY_PACKS[pack_id]
 
 
 class PolicyRule(ABC):
@@ -138,6 +193,9 @@ class BlastRadiusPlatformPolicy(PolicyRule):
 class ChangeRequestRequiredPolicy(PolicyRule):
     """Production changes must reference a valid change request."""
 
+    def __init__(self, blocking: bool = False) -> None:
+        self._blocking = blocking
+
     @property
     def policy_id(self) -> str:
         return "POL-003"
@@ -148,7 +206,7 @@ class ChangeRequestRequiredPolicy(PolicyRule):
 
     @property
     def blocking(self) -> bool:
-        return False  # Warning only - enforced by CAB process
+        return self._blocking
 
     def evaluate(
         self,
@@ -169,7 +227,7 @@ class ChangeRequestRequiredPolicy(PolicyRule):
                     "Production infrastructure change has no change_request_id. "
                     "All production changes should reference an ITSM change request."
                 ),
-                blocking=False,
+                blocking=self.blocking,
                 remediation_guidance="Add change_request_id to the orchestration request.",
             )
         return None
@@ -178,12 +236,26 @@ class ChangeRequestRequiredPolicy(PolicyRule):
 class PolicyEngine:
     """Evaluates all registered organisational policies."""
 
-    def __init__(self, policies: Optional[List[PolicyRule]] = None) -> None:
-        self._policies: List[PolicyRule] = policies or [
-            MaintenanceWindowPolicy(),
-            BlastRadiusPlatformPolicy(),
-            ChangeRequestRequiredPolicy(),
-        ]
+    def __init__(
+        self,
+        policies: Optional[List[PolicyRule]] = None,
+        policy_pack: Optional[PolicyPack] = None,
+    ) -> None:
+        self.policy_pack = policy_pack or load_policy_pack()
+        self._policies: List[PolicyRule] = policies or self._build_policies(self.policy_pack)
+
+    @staticmethod
+    def _build_policies(policy_pack: PolicyPack) -> List[PolicyRule]:
+        policies: list[PolicyRule] = []
+        if "POL-001" in policy_pack.rules:
+            policies.append(MaintenanceWindowPolicy())
+        if "POL-002" in policy_pack.rules:
+            policies.append(BlastRadiusPlatformPolicy())
+        if "POL-003" in policy_pack.rules:
+            policies.append(
+                ChangeRequestRequiredPolicy(blocking=policy_pack.strict_change_request)
+            )
+        return policies
 
     def evaluate(
         self,

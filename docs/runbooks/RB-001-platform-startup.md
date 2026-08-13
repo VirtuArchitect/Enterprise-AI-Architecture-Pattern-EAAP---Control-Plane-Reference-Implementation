@@ -1,46 +1,35 @@
 # RB-001: EAAP Control Plane Platform Startup
 
-**Document ID:** EAAP-CP-RB-001  
-**Version:** 1.0  
-**Date:** 2026-05-16  
+**Document ID:** EAAP-CP-RB-001
+**Version:** 1.1
+**Date:** 2026-08-12
 
----
+## Purpose
+
+Start and validate the local EAAP Docker control plane and confirm the production
+readiness artifacts before any production-like deployment.
 
 ## Prerequisites
 
-- Docker and Docker Compose installed
-- `.env` file created from `.env.example` with secrets filled
-- Ports 8000–8003, 5432, 4222, 6333, 8200, 9090, 3001 available
+- Docker and Docker Compose installed.
+- `.env` created from `.env.example`.
+- Local ports available: `8000`, `8001`, `8002`, `8003`, `8004`, `8005`,
+  `8006`, `8010`, `5432`, `4222`, `6333`, `8200`, and `9090`.
+- Secrets changed from examples: `POSTGRES_PASSWORD`, `VAULT_DEV_TOKEN`,
+  `JWT_SECRET_KEY`, and `EAAP_SERVICE_TOKEN`.
 
----
+## Local Startup
 
-## Local Development Startup
-
-```bash
-# 1. Copy and configure environment
-cp .env.example .env
-# Edit .env: set POSTGRES_PASSWORD, VAULT_DEV_TOKEN, JWT_SECRET_KEY
-
-# 2. Start infrastructure first
-docker compose up -d postgres nats qdrant vault
-# Wait for health checks to pass (~30 seconds)
-
-# 3. Verify infrastructure
+```powershell
+Copy-Item .env.example .env
+docker compose up -d
 docker compose ps
-# All services should show: healthy
-
-# 4. Start EAAP services
-docker compose up -d eaap-orchestrator eaap-governance eaap-execution-gateway eaap-audit
-
-# 5. Start observability
-docker compose up -d prometheus grafana otel-collector
-
-# 6. Verify all services
-curl http://localhost:8000/health  # Orchestrator
-curl http://localhost:8001/health  # Governance
-curl http://localhost:8002/health  # Gateway (if deployed)
-curl http://localhost:8003/health  # Audit
 ```
+
+For local development the default is `EAAP_ENV=development` and
+`EAAP_RBAC_MODE=advisory`. For production-like validation set
+`EAAP_ENV=production`, `EAAP_RBAC_MODE=enforcing`, and configure either bearer
+JWT identity, trusted proxy identity headers, or service-token authentication.
 
 ## Service Health Endpoints
 
@@ -50,46 +39,81 @@ curl http://localhost:8003/health  # Audit
 | Governance | http://localhost:8001/health |
 | Execution Gateway | http://localhost:8002/health |
 | Audit | http://localhost:8003/health |
+| Approval Workflow | http://localhost:8004/health |
+| Policy Engine | http://localhost:8005/health |
+| Evidence Engine | http://localhost:8006/health |
+| Agents | http://localhost:8010/health |
 | Prometheus | http://localhost:9090/-/healthy |
-| Grafana | http://localhost:3001/api/health |
 | Vault | http://localhost:8200/v1/sys/health |
 | NATS | http://localhost:8222/healthz |
 
+## Validation
+
+Run the full local control-plane smoke:
+
+```powershell
+python scripts\smoke_control_plane.py --timeout 120 --request-timeout 120
+```
+
+Run the production artifact validator:
+
+```powershell
+python scripts\validate_production_runtime.py
+```
+
+Expected smoke proof:
+
+- health checks pass for orchestrator, governance, gateway, audit, approval,
+  and agents.
+- approval quorum can be completed.
+- post-approval token issuance succeeds.
+- gateway executes by server-side `token_id`.
+- audit chain contains governed execution events and verifies intact.
+- token issuance is blocked before required approval quorum.
+
+## Production Configuration Checks
+
+- `EAAP_ENV=production`
+- `EAAP_RBAC_MODE=enforcing`
+- `AUTH_TRUSTED_PROXY_HEADERS=true` only behind a trusted identity proxy.
+- `EAAP_SERVICE_TOKEN` rotated and stored in the platform secret manager.
+- `EAAP_POLICY_PACK=strict` or a site-approved `EAAP_POLICY_PACK_FILE`.
+- `EAAP_CONNECTOR_CONTRACT_FILE=config/connectors/enterprise-connectors.json`
+  or a site-owned connector contract file.
+- `EVIDENCE_REQUIRE_SIGNATURE=true` for production evidence ingestion.
+
 ## Startup Order
 
-```
-1. postgres (dependency for all services)
-2. nats     (event bus)
-3. qdrant   (vector store - evidence engine)
-4. vault    (secrets)
-5. eaap-governance  (no upstream service dependencies)
-6. eaap-orchestrator (depends on governance)
-7. eaap-execution-gateway (depends on vault)
-8. eaap-audit (depends on postgres)
-9. eaap-approval-workflow
-10. eaap-policy-engine
-11. eaap-evidence-engine (depends on qdrant)
-12. prometheus, grafana, otel-collector
-```
+1. PostgreSQL
+2. NATS
+3. Qdrant
+4. Vault
+5. Governance
+6. Policy engine
+7. Evidence engine
+8. Agents
+9. Audit
+10. Approval workflow
+11. Execution gateway
+12. Orchestrator
+13. Prometheus and other observability services
 
 ## GR-011 Pre-Deployment Checklist
 
-Before first production deployment, confirm all three accountability domain owners are named:
+- [ ] D1 AI Model Risk owner named.
+- [ ] D2 Deployment Risk / EAAP Governance Authority named.
+- [ ] D3 AI Operational Risk / Platform Operations owner named.
+- [ ] Security owner confirms production identity mode.
+- [ ] Domain owners confirm connector contract ownership.
 
-- [ ] D1 (AI Model Risk): AI vendor confirmed, ASL tier reviewed, TBM-D-001 assessment complete
-- [ ] D2 (Deployment Risk): EAAP Governance Authority named (organisation + contact)
-- [ ] D3 (AI Operational Risk): Platform Operations team named, SOC escalation path confirmed
+## Stopping The Platform
 
-**GR-011 blocks production deployment if D2 owner is absent from all requests.**
-
----
-
-## Stopping the Platform
-
-```bash
-# Graceful stop (preserves data volumes)
+```powershell
 docker compose down
+```
 
-# Full teardown including data volumes (DESTRUCTIVE)
+Destructive teardown:
+
+```powershell
 docker compose down -v
 ```

@@ -96,6 +96,52 @@ services:
 
   # ── EAAP Core Services ──────────────────────────────────────────────────
 
+  eaap-agents:
+    build:
+      context: .
+      dockerfile: deployments/docker/Dockerfile.agents
+    container_name: eaap-agents
+    environment:
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - EAAP_AGENT_INSTRUCTION_DIR=/agent-instructions
+      - EAAP_AGENT_MODE=${EAAP_AGENT_MODE:-deterministic}
+      - EAAP_VENDOR_NUTANIX_HEALTH_URL=${EAAP_VENDOR_NUTANIX_HEALTH_URL:-}
+      - EAAP_VENDOR_NUTANIX_TOKEN=${EAAP_VENDOR_NUTANIX_TOKEN:-}
+      - EAAP_VENDOR_VMWARE_HEALTH_URL=${EAAP_VENDOR_VMWARE_HEALTH_URL:-}
+      - EAAP_VENDOR_VMWARE_TOKEN=${EAAP_VENDOR_VMWARE_TOKEN:-}
+      - EAAP_VENDOR_NETAPP_HEALTH_URL=${EAAP_VENDOR_NETAPP_HEALTH_URL:-}
+      - EAAP_VENDOR_NETAPP_TOKEN=${EAAP_VENDOR_NETAPP_TOKEN:-}
+      - EAAP_VENDOR_COMMVAULT_HEALTH_URL=${EAAP_VENDOR_COMMVAULT_HEALTH_URL:-}
+      - EAAP_VENDOR_COMMVAULT_TOKEN=${EAAP_VENDOR_COMMVAULT_TOKEN:-}
+      - EAAP_VENDOR_WINDOWS_HEALTH_URL=${EAAP_VENDOR_WINDOWS_HEALTH_URL:-}
+      - EAAP_VENDOR_WINDOWS_TOKEN=${EAAP_VENDOR_WINDOWS_TOKEN:-}
+      - EAAP_VENDOR_RHEL_HEALTH_URL=${EAAP_VENDOR_RHEL_HEALTH_URL:-}
+      - EAAP_VENDOR_RHEL_TOKEN=${EAAP_VENDOR_RHEL_TOKEN:-}
+      - EAAP_VENDOR_NETWORK_HEALTH_URL=${EAAP_VENDOR_NETWORK_HEALTH_URL:-}
+      - EAAP_VENDOR_NETWORK_TOKEN=${EAAP_VENDOR_NETWORK_TOKEN:-}
+      - EAAP_VENDOR_SECURITY_HEALTH_URL=${EAAP_VENDOR_SECURITY_HEALTH_URL:-}
+      - EAAP_VENDOR_SECURITY_TOKEN=${EAAP_VENDOR_SECURITY_TOKEN:-}
+      - EAAP_VENDOR_IDENTITY_HEALTH_URL=${EAAP_VENDOR_IDENTITY_HEALTH_URL:-}
+      - EAAP_VENDOR_IDENTITY_TOKEN=${EAAP_VENDOR_IDENTITY_TOKEN:-}
+      - EAAP_VENDOR_DATABASE_HEALTH_URL=${EAAP_VENDOR_DATABASE_HEALTH_URL:-}
+      - EAAP_VENDOR_DATABASE_TOKEN=${EAAP_VENDOR_DATABASE_TOKEN:-}
+      - EAAP_VENDOR_KUBERNETES_HEALTH_URL=${EAAP_VENDOR_KUBERNETES_HEALTH_URL:-}
+      - EAAP_VENDOR_KUBERNETES_TOKEN=${EAAP_VENDOR_KUBERNETES_TOKEN:-}
+      - EAAP_VENDOR_AUTOMATION_HEALTH_URL=${EAAP_VENDOR_AUTOMATION_HEALTH_URL:-}
+      - EAAP_VENDOR_AUTOMATION_TOKEN=${EAAP_VENDOR_AUTOMATION_TOKEN:-}
+    volumes:
+      - "${EAAP_AGENT_INSTRUCTION_DIR:-./agents/instructions}:/agent-instructions:ro"
+    ports:
+      - "8010:8010"
+    networks:
+      - eaap-internal
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8010/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
   eaap-orchestrator:
     build:
       context: .
@@ -105,11 +151,55 @@ services:
       - DATABASE_URL=postgresql+asyncpg://eaap:${POSTGRES_PASSWORD:-eaap-local-dev}@postgres:5432/eaap
       - NATS_URL=nats://nats:4222
       - GOVERNANCE_SERVICE_URL=http://eaap-governance:8001
-      - APPROVAL_SERVICE_URL=http://eaap-approval-workflow:8004
+      - POLICY_SERVICE_URL=http://eaap-policy-engine:8005
+      - EVIDENCE_SERVICE_URL=http://eaap-evidence-engine:8006
       - VAULT_URL=http://vault:8200
       - VAULT_TOKEN=${VAULT_DEV_TOKEN:-eaap-vault-dev-token}
+      - EAAP_SECRET_STORAGE_MODE=${EAAP_SECRET_STORAGE_MODE:-env}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
-      - CORS_ORIGINS=http://localhost:3000
+      - CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+      - EAAP_ENV=${EAAP_ENV:-development}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-change-me-before-use-generate-with-openssl-rand-hex-64}
+      - EAAP_SERVICE_TOKEN=${EAAP_SERVICE_TOKEN:-change-me-before-use-generate-with-openssl-rand-hex-64}
+      - AUTH_TRUSTED_PROXY_HEADERS=${AUTH_TRUSTED_PROXY_HEADERS:-false}
+      - EAAP_RBAC_MODEL=${EAAP_RBAC_MODEL:-security/rbac/rbac-model.yaml}
+      - EAAP_RBAC_MODE=${EAAP_RBAC_MODE:-advisory}
+      - EAAP_RBAC_DEFAULT_ROLE=${EAAP_RBAC_DEFAULT_ROLE:-operator}
+      - EAAP_RBAC_ADMIN_GROUP=${EAAP_RBAC_ADMIN_GROUP:-}
+      - EAAP_RBAC_SECURITY_GROUP=${EAAP_RBAC_SECURITY_GROUP:-}
+      - EAAP_RBAC_AUDITOR_GROUP=${EAAP_RBAC_AUDITOR_GROUP:-}
+      - EAAP_RBAC_APPROVER_GROUP=${EAAP_RBAC_APPROVER_GROUP:-}
+      - EAAP_RBAC_APPROVER_T2_GROUP=${EAAP_RBAC_APPROVER_T2_GROUP:-}
+      - EAAP_RBAC_APPROVER_T3_GROUP=${EAAP_RBAC_APPROVER_T3_GROUP:-}
+      - EAAP_POLICY_PACK=${EAAP_POLICY_PACK:-balanced}
+      - EAAP_CONNECTOR_CONTRACT_FILE=${EAAP_CONNECTOR_CONTRACT_FILE:-config/connectors/enterprise-connectors.json}
+      - ITSM_PROVIDER=${ITSM_PROVIDER:-}
+      - SERVICENOW_URL=${SERVICENOW_URL:-}
+      - SERVICENOW_USERNAME=${SERVICENOW_USERNAME:-}
+      - SERVICENOW_PASSWORD=${SERVICENOW_PASSWORD:-}
+      - JIRA_URL=${JIRA_URL:-}
+      - JIRA_USER_EMAIL=${JIRA_USER_EMAIL:-}
+      - JIRA_API_TOKEN=${JIRA_API_TOKEN:-}
+      - SIEM_PROVIDER=${SIEM_PROVIDER:-}
+      - SIEM_URL=${SIEM_URL:-}
+      - SIEM_TOKEN=${SIEM_TOKEN:-}
+      - CMDB_PROVIDER=${CMDB_PROVIDER:-}
+      - CMDB_URL=${CMDB_URL:-}
+      - CMDB_TOKEN=${CMDB_TOKEN:-}
+      - PAM_PROVIDER=${PAM_PROVIDER:-}
+      - PAM_URL=${PAM_URL:-}
+      - PAM_TOKEN=${PAM_TOKEN:-}
+      - GITOPS_PROVIDER=${GITOPS_PROVIDER:-}
+      - GITOPS_REPO_URL=${GITOPS_REPO_URL:-}
+      - GITOPS_TOKEN=${GITOPS_TOKEN:-}
+      - CICD_PROVIDER=${CICD_PROVIDER:-}
+      - CICD_URL=${CICD_URL:-}
+      - CICD_TOKEN=${CICD_TOKEN:-}
+      - PROMETHEUS_URL=${PROMETHEUS_URL:-http://prometheus:9090}
+      - GRAFANA_URL=${GRAFANA_URL:-http://grafana:3000}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4317}
+      - EAAP_DOMAIN_AGENT_ENDPOINTS=${EAAP_DOMAIN_AGENT_ENDPOINTS:-nutanix=http://eaap-agents:8010/recommend,vmware=http://eaap-agents:8010/recommend,netapp=http://eaap-agents:8010/recommend,commvault=http://eaap-agents:8010/recommend,windows=http://eaap-agents:8010/recommend,rhel=http://eaap-agents:8010/recommend,network=http://eaap-agents:8010/recommend,security=http://eaap-agents:8010/recommend,identity=http://eaap-agents:8010/recommend,database=http://eaap-agents:8010/recommend,kubernetes=http://eaap-agents:8010/recommend,automation=http://eaap-agents:8010/recommend}
+      - EAAP_DOMAIN_AGENT_TIMEOUT_SECONDS=${EAAP_DOMAIN_AGENT_TIMEOUT_SECONDS:-10}
     ports:
       - "8000:8000"
     depends_on:
@@ -117,7 +207,11 @@ services:
         condition: service_healthy
       nats:
         condition: service_healthy
-      eaap-approval-workflow:
+      eaap-agents:
+        condition: service_healthy
+      eaap-policy-engine:
+        condition: service_healthy
+      eaap-evidence-engine:
         condition: service_healthy
     networks:
       - eaap-internal
@@ -137,6 +231,7 @@ services:
       - DATABASE_URL=postgresql+asyncpg://eaap:${POSTGRES_PASSWORD:-eaap-local-dev}@postgres:5432/eaap
       - NATS_URL=nats://nats:4222
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - EAAP_POLICY_PACK=${EAAP_POLICY_PACK:-balanced}
     ports:
       - "8001:8001"
     depends_on:
@@ -160,9 +255,15 @@ services:
       - DATABASE_URL=postgresql+asyncpg://eaap:${POSTGRES_PASSWORD:-eaap-local-dev}@postgres:5432/eaap
       - NATS_URL=nats://nats:4222
       - VAULT_URL=http://vault:8200
-      - AUDIT_SERVICE_URL=http://eaap-audit:8003
       - VAULT_TOKEN=${VAULT_DEV_TOKEN:-eaap-vault-dev-token}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - EAAP_ENV=${EAAP_ENV:-development}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-change-me-before-use-generate-with-openssl-rand-hex-64}
+      - EAAP_SERVICE_TOKEN=${EAAP_SERVICE_TOKEN:-change-me-before-use-generate-with-openssl-rand-hex-64}
+      - AUTH_TRUSTED_PROXY_HEADERS=${AUTH_TRUSTED_PROXY_HEADERS:-false}
+      - EAAP_RBAC_MODE=${EAAP_RBAC_MODE:-advisory}
+      - EAAP_RBAC_DEFAULT_ROLE=${EAAP_RBAC_DEFAULT_ROLE:-gateway-executor}
+      - EAAP_CONNECTOR_CONTRACT_FILE=${EAAP_CONNECTOR_CONTRACT_FILE:-config/connectors/enterprise-connectors.json}
     ports:
       - "8002:8002"
     depends_on:
@@ -170,8 +271,6 @@ services:
         condition: service_healthy
       vault:
         condition: service_started
-      eaap-audit:
-        condition: service_healthy
     networks:
       - eaap-internal
     healthcheck:
@@ -190,6 +289,12 @@ services:
       - DATABASE_URL=postgresql+asyncpg://eaap:${POSTGRES_PASSWORD:-eaap-local-dev}@postgres:5432/eaap
       - NATS_URL=nats://nats:4222
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - EAAP_ENV=${EAAP_ENV:-development}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-change-me-before-use-generate-with-openssl-rand-hex-64}
+      - EAAP_SERVICE_TOKEN=${EAAP_SERVICE_TOKEN:-change-me-before-use-generate-with-openssl-rand-hex-64}
+      - AUTH_TRUSTED_PROXY_HEADERS=${AUTH_TRUSTED_PROXY_HEADERS:-false}
+      - EAAP_RBAC_MODE=${EAAP_RBAC_MODE:-advisory}
+      - EAAP_RBAC_DEFAULT_ROLE=${EAAP_RBAC_DEFAULT_ROLE:-auditor}
     ports:
       - "8003:8003"
     depends_on:
@@ -204,6 +309,8 @@ services:
       retries: 5
     restart: unless-stopped
 
+  # ── Observability ───────────────────────────────────────────────────────
+
   eaap-approval-workflow:
     build:
       context: .
@@ -213,11 +320,21 @@ services:
       - DATABASE_URL=postgresql+asyncpg://eaap:${POSTGRES_PASSWORD:-eaap-local-dev}@postgres:5432/eaap
       - NATS_URL=nats://nats:4222
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
-      - CORS_ORIGINS=http://localhost:3000
+      - EAAP_ENV=${EAAP_ENV:-development}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-change-me-before-use-generate-with-openssl-rand-hex-64}
+      - EAAP_SERVICE_TOKEN=${EAAP_SERVICE_TOKEN:-change-me-before-use-generate-with-openssl-rand-hex-64}
+      - AUTH_TRUSTED_PROXY_HEADERS=${AUTH_TRUSTED_PROXY_HEADERS:-false}
+      - EAAP_RBAC_MODE=${EAAP_RBAC_MODE:-advisory}
+      - EAAP_RBAC_DEFAULT_ROLE=${EAAP_RBAC_DEFAULT_ROLE:-approver-tier2}
+      - EAAP_RBAC_APPROVER_GROUP=${EAAP_RBAC_APPROVER_GROUP:-}
+      - EAAP_RBAC_APPROVER_T2_GROUP=${EAAP_RBAC_APPROVER_T2_GROUP:-}
+      - EAAP_RBAC_APPROVER_T3_GROUP=${EAAP_RBAC_APPROVER_T3_GROUP:-}
     ports:
       - "8004:8004"
     depends_on:
       postgres:
+        condition: service_healthy
+      nats:
         condition: service_healthy
     networks:
       - eaap-internal
@@ -228,13 +345,57 @@ services:
       retries: 5
     restart: unless-stopped
 
-  # ── Observability ───────────────────────────────────────────────────────
+  eaap-policy-engine:
+    build:
+      context: .
+      dockerfile: deployments/docker/Dockerfile.policy
+    container_name: eaap-policy-engine
+    environment:
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    ports:
+      - "8005:8005"
+    networks:
+      - eaap-internal
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8005/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  eaap-evidence-engine:
+    build:
+      context: .
+      dockerfile: deployments/docker/Dockerfile.evidence
+    container_name: eaap-evidence-engine
+    environment:
+      - QDRANT_URL=http://qdrant:6333
+      - QDRANT_API_KEY=${QDRANT_API_KEY:-}
+      - EMBEDDING_MODEL=${EMBEDDING_MODEL:-sentence-transformers/all-MiniLM-L6-v2}
+      - EVIDENCE_REQUIRE_SIGNATURE=${EVIDENCE_REQUIRE_SIGNATURE:-false}
+      - EVIDENCE_INGESTION_SIGNING_KEY=${EVIDENCE_INGESTION_SIGNING_KEY:-}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    ports:
+      - "8006:8006"
+    depends_on:
+      qdrant:
+        condition: service_healthy
+    networks:
+      - eaap-internal
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8006/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
 
   prometheus:
     image: prom/prometheus:v2.52.0
     container_name: eaap-prometheus
     volumes:
       - ./deployments/docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deployments/docker/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
     ports:
       - "9090:9090"

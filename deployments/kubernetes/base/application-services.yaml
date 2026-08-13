@@ -1,0 +1,287 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: eaap-agents
+  namespace: eaap
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: eaap-agents
+  template:
+    metadata:
+      labels:
+        app: eaap-agents
+    spec:
+      containers:
+        - name: agents
+          image: eaap-agents:1.0.0
+          ports:
+            - containerPort: 8010
+          envFrom:
+            - configMapRef:
+                name: eaap-config
+            - secretRef:
+                name: eaap-secrets
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8010
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: eaap-agents
+  namespace: eaap
+spec:
+  selector:
+    app: eaap-agents
+  ports:
+    - port: 8010
+      targetPort: 8010
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: eaap-execution-gateway
+  namespace: eaap
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: eaap-execution-gateway
+  template:
+    metadata:
+      labels:
+        app: eaap-execution-gateway
+    spec:
+      containers:
+        - name: gateway
+          image: eaap-execution-gateway:1.0.0
+          ports:
+            - containerPort: 8002
+          envFrom:
+            - configMapRef:
+                name: eaap-config
+            - secretRef:
+                name: eaap-secrets
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8002
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: eaap-execution-gateway
+  namespace: eaap
+spec:
+  selector:
+    app: eaap-execution-gateway
+  ports:
+    - port: 8002
+      targetPort: 8002
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: eaap-audit
+  namespace: eaap
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: eaap-audit
+  template:
+    metadata:
+      labels:
+        app: eaap-audit
+    spec:
+      containers:
+        - name: audit
+          image: eaap-audit:1.0.0
+          ports:
+            - containerPort: 8003
+          envFrom:
+            - configMapRef:
+                name: eaap-config
+            - secretRef:
+                name: eaap-secrets
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8003
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: eaap-audit
+  namespace: eaap
+spec:
+  selector:
+    app: eaap-audit
+  ports:
+    - port: 8003
+      targetPort: 8003
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: eaap-approval-workflow
+  namespace: eaap
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: eaap-approval-workflow
+  template:
+    metadata:
+      labels:
+        app: eaap-approval-workflow
+    spec:
+      containers:
+        - name: approval-workflow
+          image: eaap-approval-workflow:1.0.0
+          ports:
+            - containerPort: 8004
+          envFrom:
+            - configMapRef:
+                name: eaap-config
+            - secretRef:
+                name: eaap-secrets
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8004
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: eaap-approval-workflow
+  namespace: eaap
+spec:
+  selector:
+    app: eaap-approval-workflow
+  ports:
+    - port: 8004
+      targetPort: 8004
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: eaap-policy-engine
+  namespace: eaap
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: eaap-policy-engine
+  template:
+    metadata:
+      labels:
+        app: eaap-policy-engine
+    spec:
+      containers:
+        - name: policy-engine
+          image: eaap-policy-engine:1.0.0
+          ports:
+            - containerPort: 8005
+          envFrom:
+            - configMapRef:
+                name: eaap-config
+            - secretRef:
+                name: eaap-secrets
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8005
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: eaap-policy-engine
+  namespace: eaap
+spec:
+  selector:
+    app: eaap-policy-engine
+  ports:
+    - port: 8005
+      targetPort: 8005
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: eaap-evidence-engine
+  namespace: eaap
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: eaap-evidence-engine
+  template:
+    metadata:
+      labels:
+        app: eaap-evidence-engine
+    spec:
+      containers:
+        - name: evidence-engine
+          image: eaap-evidence-engine:1.0.0
+          ports:
+            - containerPort: 8006
+          envFrom:
+            - configMapRef:
+                name: eaap-config
+            - secretRef:
+                name: eaap-secrets
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8006
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: eaap-evidence-engine
+  namespace: eaap
+spec:
+  selector:
+    app: eaap-evidence-engine
+  ports:
+    - port: 8006
+      targetPort: 8006

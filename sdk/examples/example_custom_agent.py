@@ -19,7 +19,7 @@ from eaap_shared.models import (
     OrchestrationRequest,
 )
 
-sys.path.insert(0, "../agents/src")
+sys.path.insert(0, '../agents/src')
 from eaap_agents.base_agent import DomainAgent
 
 

@@ -9,7 +9,10 @@ description = "EAAP Control Plane - Shared models, enums, and utilities"
 requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.7",
+    "fastapi>=0.111",
     "structlog>=24.1",
+    "sqlalchemy[asyncio]>=2.0",
+    "asyncpg>=0.29",
 ]
 
 [tool.setuptools.packages.find]

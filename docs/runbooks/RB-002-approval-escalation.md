@@ -1,85 +1,96 @@
-# RB-002: Approval Escalation and Stale Approval Management
+# RB-002: Approval Escalation And Stale Approval Management
 
-**Document ID:** EAAP-CP-RB-002  
-**Version:** 1.0  
-**Date:** 2026-05-16  
+**Document ID:** EAAP-CP-RB-002
+**Version:** 1.1
+**Date:** 2026-08-12
 
----
+## Purpose
 
-## Overview
-
-Approval requests expire automatically if not decided within their tier window.
-This runbook covers escalation procedures, stale approval cleanup, and emergency override paths.
-
----
+Operate approval queues, handle stale approvals, and respond when an execution
+token must not be used after approval.
 
 ## Approval Tier Windows
 
 | Tier | Window | Required Approvers | Escalation Path |
-|------|--------|--------------------|----------------|
-| T0 | Automated | 0 | N/A |
+|------|--------|--------------------|-----------------|
+| T0 | Automated | 0 | None |
 | T1 | 24 hours | 1 | Escalate to T2 approvers |
-| T2 | 48 hours | 2 (different teams) | Escalate to T3 |
-| T3 | 72 hours | 3 (senior leadership) | CAB emergency review |
+| T2 | 48 hours | 2 | Escalate to T3 |
+| T3 | 72 hours | 3 | CAB or senior governance review |
 
----
+## View Pending Approvals
 
-## Viewing Pending Approvals
+```powershell
+curl -H "X-EAAP-User: approver@enterprise.com" `
+  -H "X-EAAP-Tenant: tenant-default" `
+  -H "X-EAAP-Roles: approver-tier2" `
+  "http://localhost:8004/v1/approvals/?tenant_id=tenant-default&tier=T2"
+```
 
-```bash
-# Via API
-curl -H "Authorization: Bearer $TOKEN" \
-  http://localhost:8004/v1/approvals/?tier=T2
+UI path:
 
-# Via UI
+```text
 http://localhost:3000/approvals
 ```
 
----
+## Decide An Approval
 
-## Manually Expiring Stale Approvals
+```powershell
+curl -X POST `
+  -H "Content-Type: application/json" `
+  -H "X-EAAP-User: approver@enterprise.com" `
+  -H "X-EAAP-Tenant: tenant-default" `
+  -H "X-EAAP-Roles: approver-tier2" `
+  -d '{"approval_id":"{approval_id}","decided_by":"approver@enterprise.com","decision":"APPROVED","notes":"Reviewed evidence and rollback plan"}' `
+  http://localhost:8004/v1/approvals/{approval_id}/decide
+```
 
-```bash
-# Trigger stale expiry (scheduled job, but can run manually)
-curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" \
+In enforcing mode, replace trusted headers with a verified bearer JWT unless the
+request is behind an approved identity proxy.
+
+## Manually Expire Stale Approvals
+
+```powershell
+curl -X POST `
+  -H "X-EAAP-User: admin@enterprise.com" `
+  -H "X-EAAP-Tenant: tenant-default" `
+  -H "X-EAAP-Roles: platform-admin" `
   http://localhost:8004/v1/approvals/admin/expire-stale
 ```
 
----
+## Conditional Override Review
 
-## Conditional Override Escalation (Low Confidence)
+When `conditional_override_applicable=true`:
 
-When `conditional_override_applicable=true` in a governance decision:
-1. The request has confidence between 0.40 and 0.85
-2. ESCALATE verdict is issued; approval tier is elevated
-3. Approver summary explicitly states "Conditional Override active"
-4. Approvers must review the confidence score and evidence class before deciding
-5. Approve only if compensating controls or additional evidence are confirmed
+1. Review aggregate confidence and lowest evidence class.
+2. Confirm compensating controls or additional evidence.
+3. Confirm rollback steps and affected resources.
+4. Record the review rationale in approval notes.
+5. Escalate to the next tier if evidence is incomplete or stale.
 
-**Approvers must NOT approve Conditional Override requests without explicit review of evidence classification.**
+Do not approve conditional override requests based only on the AI summary.
 
----
+## Execution Token Hold Or Revocation
 
-## Emergency Revocation of Execution Token
+Current supported behavior:
 
-If a situation changes after token issuance:
+- Do not call the gateway with the issued `token_id`.
+- Pause the change request or external CAB ticket.
+- If the token has already been used, treat the event as an execution incident
+  and follow `RB-008-connector-execution-failure.md`.
+- Verify the audit chain for the correlation ID.
 
-```bash
-curl -X POST \
-  -H "Authorization: Bearer $SECURITY_ADMIN_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"reason": "Emergency revocation - environment state changed"}' \
-  http://localhost:8002/v1/execute/tokens/{token_id}/revoke
+Unsupported stale endpoint:
+
+```text
+POST /v1/execute/tokens/{token_id}/revoke
 ```
 
-The revocation is recorded in the audit chain (GR-008).
+That endpoint is not implemented in the current gateway. Do not use it in
+operations until a token revocation API is added and tested.
 
----
+## CAB Integration
 
-## CAB Integration (ServiceNow/Jira)
-
-When `change_request_id` is present in a request:
-1. EAAP automatically pushes governance verdict to the change request
-2. CAB reviewers see EAAP confidence score, tier, and GR evaluation summary
-3. CAB approval does NOT substitute for EAAP T3 approval — both are required
-4. EAAP T3 approval and CAB approval are independent parallel gates
+When `change_request_id` is present, EAAP can push governance context to the
+configured ITSM connector. CAB approval does not replace EAAP approval quorum;
+both controls must be satisfied where policy requires them.

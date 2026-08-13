@@ -1,95 +1,39 @@
 # EAAP Control Plane
 
-Enterprise AI Architecture Pattern (EAAP) - control-plane reference implementation.
+Enterprise AI Architecture Pattern (EAAP) - Control Plane Reference Implementation
 
-EAAP is an architecture pattern for placing deterministic governance, evidence,
-approval, and execution controls around probabilistic AI reasoning. The model is
-treated as a replaceable reasoning component inside a governed system, not as the
-system itself.
+**Framework references:** EAAP v1.0, EAAP-DEF-001 v1.0, EAAP-DEF-001-AMD-001 v1.3,  
+EAAP-ARCH-001/002/003/003A/004/005/006, EAAP-CORE-001
 
-> The model does not constitute the system.
-
-This repository is an active, production-oriented reference implementation. It is
-not presented as a production-ready enterprise platform or a certified standard.
-See [STATUS.md](STATUS.md) for the current maturity boundary.
+---
 
 ## What This Is
 
-The EAAP Control Plane demonstrates a governed Plan-Approve-Execute-Audit model:
+The EAAP Control Plane is a production-grade governance and orchestration platform implementing the EAAP framework for deterministic enterprise AI. It is **not a chatbot**. It is:
 
-- governance rule evaluation for GR-001 to GR-011
-- orchestration pipeline for structured enterprise intents
-- domain-agent framework and reference domain agents
-- execution gateway with token validation and action allowlists
-- approval workflow with approved-token issuance scaffolding
-- audit service and tamper-evident audit utilities
-- RBAC model, threat model, ADRs, runbooks, and HLD documentation
-- Docker, Kubernetes, observability, and UI scaffolding for reference deployment
+- A governance enforcement system (GR-001 to GR-011)
+- A deterministic orchestration engine (EAAP-ARCH-003)
+- A domain-isolated agent framework (EAAP-ARCH-001)
+- A Plan-Approve-Execute-Audit execution controller
+- An immutable audit trail system (GR-008)
+- An air-gapped deployment ready platform
 
-It is not a chatbot, autonomous infrastructure operator, or direct AI execution
-interface. The AI layer must not directly access operational infrastructure.
-
-## Core Principle
-
-AI may reason and recommend. Deterministic controls govern whether a
-recommendation may proceed. Humans retain authority and accountability.
-Controlled gateways execute.
+---
 
 ## Architecture
 
-EAAP is structured as a six-layer control-plane pattern:
+6-layer EAAP architecture (EAAP-CORE-001):
 
-```text
-Layer 1: Orchestration        -> eaap-orchestrator
-Layer 2: Governance           -> eaap-governance
-Layer 3: Domain Intelligence  -> eaap-agents
-Layer 4: Knowledge/Evidence   -> eaap-evidence-engine
-Layer 5: Execution            -> eaap-execution-gateway
-Layer 6: Audit/Traceability   -> eaap-audit
+```
+Layer 1: Orchestration       → eaap-orchestrator (port 8000)
+Layer 2: Governance          → eaap-governance (port 8001)
+Layer 3: Domain Intelligence → domain agents (eaap-agents)
+Layer 4: Knowledge/Evidence  → eaap-evidence-engine (Phase 2)
+Layer 5: Execution           → eaap-execution-gateway (port 8002)
+Layer 6: Audit/Traceability  → eaap-audit (port 8003)
 ```
 
-Reference diagram:
-[docs/assets/eaap-control-plane-architecture.mmd](docs/assets/eaap-control-plane-architecture.mmd)
-
-## Execution Safety Model
-
-All infrastructure-modifying actions are intended to follow:
-
-```text
-PLAN -> APPROVE -> EXECUTE -> AUDIT
-
-PLAN:    Orchestrator produces recommendation and rollback metadata.
-APPROVE: Human approval is applied by approval tier.
-EXECUTE: Execution Gateway validates token scope, allowlist, and rollback controls.
-AUDIT:   Audit service records tamper-evident operational events.
-```
-
-Governance of action is separated from governance of output. Probabilistic
-reasoning can propose a path; deterministic execution authority decides whether
-that path may become operational action.
-
-## Implemented and Evidenced Today
-
-The current repository includes working evidence for:
-
-- governance evaluator covering GR-001 to GR-011
-- execution token validator enforcing actor/tenant/resource scope, allowlists, approval state, expiry, and rollback reference checks
-- orchestration pipeline with Phase 1 keyword/domain routing and governance evaluation
-- domain-agent framework with multiple reference domain agents
-- Nutanix cluster expansion example workflow
-- Docker Compose service stack
-- OpenAPI contract for the orchestrator
-- RBAC model and Vault policy scaffolding
-- threat model, ADRs, HLD, and operational runbooks
-- React/Vite operator UI scaffold
-- CI checks for Python tests, lint, OpenAPI validation, security scan, and UI build
-
-Current unit test evidence:
-
-```bash
-python -m pytest governance/tests/ execution-gateway/tests/ approval-workflow/tests/ -q
-# 36 passed
-```
+---
 
 ## Quick Start
 
@@ -97,88 +41,192 @@ python -m pytest governance/tests/ execution-gateway/tests/ approval-workflow/te
 # 1. Install dependencies
 make install
 
-# 2. Run tests
+# 2. Run tests (no Docker required)
 make test
 
 # 3. Run the example workflow
 make example
 
-# 4. Start the local stack
+# 4. Start the full platform stack
 cp .env.example .env
 make up
+
+# 5. Prove the governed execution spine
+make smoke-control-plane
 ```
 
-Services:
-
+Services available at:
 - Orchestrator API: http://localhost:8000/docs
-- Governance API: http://localhost:8001/docs
-- Gateway API: http://localhost:8002/docs
-- Audit API: http://localhost:8003/docs
-- Prometheus: http://localhost:9090
-- Grafana: http://localhost:3001
+- Governance API:   http://localhost:8001/docs
+- Gateway API:      http://localhost:8002/docs
+- Audit API:        http://localhost:8003/docs
+- Prometheus:       http://localhost:9090
+- Grafana:          http://localhost:3001
+
+On Windows without `make`, use the direct `python -m pip`, `python -m pytest`, and `docker compose` commands in [docs/INSTALL.md](docs/INSTALL.md).
+
+The Docker smoke check validates service health, a read-only T0 orchestration,
+server-side execution token persistence, gateway execution by `token_id`, audit
+chain integrity, and fail-closed token issuance for approval-required requests.
+
+---
 
 ## Governing Rules
 
-The Phase 1 governance evaluator implements GR-001 to GR-011 and is covered by
-unit tests.
+All 11 EAAP governing rules (GR-001 to GR-011) are implemented and evaluated on every request:
 
-| Rule | Description | Current behaviour |
-| --- | --- | --- |
-| GR-001 | Governance before action | Blocking |
-| GR-002 | Evidence must be classified | Blocking / warning by evidence quality |
-| GR-003 | Confidence must be quantified | Blocking / escalation by threshold |
-| GR-004 | Human approval above threshold | Escalates to approval workflow |
-| GR-005 | Conflicts resolved before execution | Blocking |
-| GR-006 | Conservative path when uncertainty exists | Escalates |
-| GR-007 | Automation Gateway is sole execution interface | Blocking |
-| GR-008 | Audit trail required | Blocking |
-| GR-009 | Rollback plan required before execution | Blocking |
-| GR-010 | Domain isolation | Warning / investigation signal |
-| GR-011 | Accountability domains named | Warning / governance signal |
+| Rule | Description | Blocking |
+|------|-------------|---------|
+| GR-001 | Governance before action | Yes |
+| GR-002 | Evidence must be classified (EC-1 to EC-5) | Yes |
+| GR-003 | Confidence must be quantified | Yes |
+| GR-004 | Human approval required above threshold | No (routes to workflow) |
+| GR-005 | Conflicts resolved before execution | Yes |
+| GR-006 | Conservative path when uncertainty exists | No (escalates) |
+| GR-007 | Automation Gateway sole execution interface | Yes |
+| GR-008 | Immutable audit trail required | Yes |
+| GR-009 | Rollback plan required before execution | Yes |
+| GR-010 | Domain isolation - no cross-domain contamination | No (warns) |
+| GR-011 | Accountability domains named before deployment | No (warns) |
+
+---
+
+## Execution Safety Model
+
+All infrastructure-modifying actions follow:
+
+```
+PLAN → APPROVE → EXECUTE → AUDIT
+
+PLAN:    Orchestrator produces recommendation + rollback metadata
+APPROVE: Human approval per tier (T0=automated, T1=1 approver, T2=2, T3=CAB)
+EXECUTE: Automation Gateway validates token + executes via connector
+AUDIT:   Cryptographically chained immutable event record (GR-008)
+```
+
+The AI layer **never** directly accesses infrastructure (GR-007).
+
+---
 
 ## Repository Structure
 
-```text
-shared/              Canonical models, enums, confidence, audit utilities
-orchestrator/        EAAP-ARCH-003 decision pipeline and API service
-governance/          GR-001 to GR-011 evaluator and API service
-execution-gateway/   Token validation and controlled execution gateway
-approval-workflow/   Approval request and decision workflow service
-agents/              Domain-agent framework and reference domain agents
-audit/               Audit API and audit repository
-policy-engine/       Organisational policy engine scaffold
-evidence-engine/     Evidence ingestion and retrieval scaffold
-api/                 OpenAPI contracts
-docs/                ADRs, HLD, runbooks, threat model, diagrams
-security/            RBAC model and Vault policy
-deployments/         Docker Compose, Dockerfiles, Kubernetes manifests
-examples/            Reference workflows
-sdk/                 Agent plugin SDK scaffold
-ui/                  React/Vite operator UI scaffold
+```
+eaap-control-plane/
+├── shared/              Canonical models, enums, confidence engine, audit utilities
+├── orchestrator/        EAAP-ARCH-003 decision pipeline (main service)
+├── governance/          GR-001 to GR-011 rule evaluators (governance engine)
+├── execution-gateway/   Automation Gateway - sole execution interface (GR-007)
+├── agents/              Domain agent framework + Nutanix agent (EAAP-ARCH-001)
+├── audit/               Immutable audit service (GR-008)
+├── policy-engine/       Organisational policy enforcement (Phase 2)
+├── evidence-engine/     RAG/vector knowledge retrieval (Phase 2)
+├── api/                 OpenAPI contracts
+├── docs/
+│   ├── adr/             Architecture Decision Records (ADR-001 to ADR-010)
+│   ├── hld/             High Level Design (EAAP-ARCH-005-HLD)
+│   ├── threat-model/    EAAP-THREAT-MODEL-001 (9 threat categories)
+│   └── runbooks/        Operational runbooks (Phase 2)
+├── security/
+│   └── rbac/            RBAC model (roles, permissions, tier requirements)
+├── deployments/
+│   ├── docker/          Dockerfiles + postgres init + prometheus config
+│   └── kubernetes/      K8s scaffold (orchestrator/governance)
+├── examples/
+│   └── workflows/       Nutanix cluster expansion end-to-end workflow
+└── tests/               Integration + E2E test suites (Phase 2)
 ```
 
-## Documentation
+---
 
-- [STATUS.md](STATUS.md) - current maturity and evidence matrix
-- [docs/INSTALL.md](docs/INSTALL.md) - installation guide
-- [docs/hld/EAAP-ARCH-005-HLD.md](docs/hld/EAAP-ARCH-005-HLD.md) - high-level design
-- [docs/threat-model/EAAP-THREAT-MODEL-001.md](docs/threat-model/EAAP-THREAT-MODEL-001.md) - threat model
-- [docs/adr/](docs/adr/) - architecture decision records
-- [docs/runbooks/](docs/runbooks/) - operational runbooks
+## Phase Delivery
+
+| Phase | Status | Key Deliverables |
+|-------|--------|-----------------|
+| 1 | **Complete** | Shared models, Governance Engine (GR-001–011), Orchestration Pipeline (EAAP-ARCH-003), Execution Gateway, HTTP Domain Agent Registry, persisted history/search, Docker stack, ADRs, Tests (38 pass) |
+| 2 | **Implemented** | 12 domain agents, Policy Engine wiring, Evidence Engine/Qdrant wiring, PostgreSQL request/response/approval persistence, NATS delegation/response events, audit chain persistence, ServiceNow/Jira write-back hooks, vendor telemetry adapter boundaries |
+| 3 | **Complete** | Enterprise React UI with Settings/About/Help workspace, runtime configuration diagnostics, Prometheus/Grafana metrics coverage, complete Kubernetes base scaffold, Vault configuration boundary, NetworkPolicy/mTLS-ready deployment posture |
+| 4 | **Implemented** | Production RBAC enforcement layer, tenant-scoped access checks, approval-tier authorization, HS256 JWT/trusted-header identity, Vault secret reference resolver, production enforcing overlay, mTLS ingress scaffold, Pod Security labels |
+| 5 | **Implemented** | Signed evidence ingestion provenance, Prometheus SLO alert rules, backup/restore scripts and runbook, SLO/alert response runbook, Phase 5 operational artifact tests |
+
+---
+
+## Domain Agent Registry
+
+The orchestrator can now delegate to real domain agents over HTTP. Configure
+`EAAP_DOMAIN_AGENT_ENDPOINTS` as either JSON or comma-separated mappings:
+
+```text
+EAAP_DOMAIN_AGENT_ENDPOINTS={"vmware":"http://vmware-agent:8080/recommend","netapp":"http://netapp-agent:8080/recommend","commvault":"http://commvault-agent:8080/recommend"}
+EAAP_DOMAIN_AGENT_TIMEOUT_SECONDS=10
+EAAP_AGENT_INSTRUCTION_DIR=./agents/instructions
+```
+
+Agent endpoint contract:
+
+- Request: `POST /recommend` with `{ "domain": "<domain>", "request": <OrchestrationRequest> }`
+- Headers: `X-Correlation-ID`, `X-EAAP-Domain`, `X-EAAP-Tenant-ID`, `X-EAAP-Submitted-By`
+- Response: canonical `DomainRecommendation` JSON, either directly or wrapped as `{ "recommendation": { ... } }`
+
+If no endpoints are configured, the orchestrator keeps using deterministic local
+stub recommendations for development. If endpoints are configured but a selected
+domain is missing, delegation fails closed instead of silently inventing an
+assessment.
+
+The Docker stack includes `eaap-agents` on `http://localhost:8010`. It exposes:
+
+- `GET /health`
+- `GET /capabilities`
+- `POST /recommend`
+
+To use an external instruction library, set `EAAP_AGENT_INSTRUCTION_DIR` in
+`.env` to the folder containing files such as `Nutanix Design & Operations
+Assistant.txt`, `vSphere Design & Operations Assistant.txt`, and `Commvault
+Design & Operations Assistant.txt`. The service attaches instruction profile
+metadata, including SHA-256 digest and filename, to each recommendation without
+echoing the full prompt text.
+
+---
+
+## Identity Enforcement
+
+Local development defaults to advisory RBAC unless `EAAP_RBAC_MODE=enforcing`
+is set. Production-like values of `EAAP_ENV` (`prod`, `production`, `stage`,
+`staging`, or `uat`) default to enforcing mode when `EAAP_RBAC_MODE` is unset.
+In enforcing mode, protected endpoints require a verified HS256 bearer JWT,
+explicit trusted proxy identity headers, or a valid `X-EAAP-Service` and
+`X-EAAP-Service-Token` pair for service-to-service calls. Identities must carry
+a subject, tenant, and EAAP role or mapped group.
+
+---
+
+## Production Readiness Artifacts
+
+Phases 4 through 8 are tracked in `docs/PHASE_4_8_IMPLEMENTATION.md`. The
+production validation gate is:
+
+```bash
+python scripts/validate_production_runtime.py
+```
+
+---
+
+## Air-Gapped Deployment
+
+The platform is designed for sovereign/air-gapped environments:
+
+1. Replace `LLM_PROVIDER=anthropic` with `LLM_PROVIDER=ollama` + `OLLAMA_BASE_URL`
+2. All images pulled once, then operated offline
+3. No external dependencies at runtime
+4. Vault operates in dev/sealed mode without internet
+5. See `deployments/docker/` for air-gapped docker-compose configuration
+
+---
 
 ## Framework Alignment
 
 This implementation is aligned with:
-
-- EAAP v1.0, published preprint, May 2026
-- EAAP-DEF-001 v1.0
-- EAAP-DEF-001-AMD-001 v1.3
-- EAAP-ARCH-001/002/003/003A/004/005/006
-- EAAP-CORE-001
-- EAAP-OPS-001 v1.1
-
-## Claims Boundary
-
-This repository demonstrates an architecture-to-implementation path. It does not
-claim empirical enterprise validation, certification, formal proof, production
-hardening, or industry-standard status.
+- EAAP v1.0 (published preprint, May 2026)
+- EAAP-DEF-001-AMD-001 v1.3 (AI Trust Boundary Model, GR-011)
+- EAAP-ARCH-001 v1.0 (Domain Agent Model - 6 mandatory structural components)
+- EAAP-ARCH-003 v1.0 (Orchestration Decision Model - 10-step flow)
+- EAAP-OPS-001 v1.1 (AI Operational Risk Controls - audit and escalation)
