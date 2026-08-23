@@ -1,0 +1,22 @@
+{
+  "policy_id": "eaap-evidence-provenance",
+  "version": "1.0.0",
+  "require_signature_in_production": true,
+  "accepted_statuses": ["signed", "signed-demo-fixture"],
+  "required_fields": [
+    "document_hash",
+    "source",
+    "evidence_class",
+    "domain",
+    "document_title",
+    "signer",
+    "signature"
+  ],
+  "freshness_days": {
+    "EC-1": 365,
+    "EC-2": 180,
+    "EC-3": 90,
+    "EC-4": 30,
+    "EC-5": 14
+  }
+}

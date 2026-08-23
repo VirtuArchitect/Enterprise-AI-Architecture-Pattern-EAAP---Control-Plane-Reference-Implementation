@@ -43,6 +43,7 @@ vault-token
 # Node / UI
 ui/node_modules/
 ui/dist/
+ui/dist-demo/
 ui/.next/
 
 # Generated documents (keep source docs in docs/, not binaries at root)

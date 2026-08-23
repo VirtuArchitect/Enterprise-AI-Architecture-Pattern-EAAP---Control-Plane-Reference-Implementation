@@ -1,0 +1,15 @@
+{
+  "issuer": "https://login.example.com/realms/eaap",
+  "client_id": "eaap-control-plane",
+  "jwks_url": "https://login.example.com/realms/eaap/protocol/openid-connect/certs",
+  "required_claims": ["sub", "tenant_id"],
+  "role_claims": ["roles", "eaap_roles"],
+  "group_role_mappings": {
+    "EAAP-Platform-Admins": "platform-admin",
+    "EAAP-Security-Admins": "security-admin",
+    "EAAP-Auditors": "auditor",
+    "EAAP-Approvers-T2": "approver-tier2",
+    "EAAP-Approvers-T3": "approver-tier3"
+  },
+  "production_notes": "Replace this example with the enterprise-approved OIDC issuer and JWKS endpoint before enforcing production identity."
+}

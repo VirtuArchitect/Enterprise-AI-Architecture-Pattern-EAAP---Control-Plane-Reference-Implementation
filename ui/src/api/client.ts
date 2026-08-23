@@ -12,6 +12,16 @@ import type {
   OrchestrationResponse,
   RuntimeSettingsResponse,
 } from '../types/eaap';
+import {
+  demoApprovals,
+  demoAuditEvents,
+  demoHealth,
+  demoHistory,
+  demoOrchestrationResponse,
+  demoPlatformHealth,
+  demoRuntimeSettings,
+  isDemoMode,
+} from './demoData';
 
 const ORCHESTRATOR_URL = import.meta.env.VITE_ORCHESTRATOR_URL ?? '/api/orchestrate';
 const GOVERNANCE_URL = import.meta.env.VITE_GOVERNANCE_URL ?? '/api/governance';
@@ -46,6 +56,7 @@ export async function submitRequest(
   req: OrchestrationRequest,
   correlationId?: string,
 ): Promise<OrchestrationResponse> {
+  if (isDemoMode()) return demoOrchestrationResponse(req);
   const headers = correlationId ? { 'X-Correlation-ID': correlationId } : {};
   const { data } = await orchestrator.post<OrchestrationResponse>(
     '/v1/orchestrate/',
@@ -59,6 +70,7 @@ export async function getOrchestrationResult(
   correlationId: string,
   tenantId?: string,
 ): Promise<OrchestrationResponse> {
+  if (isDemoMode()) return demoOrchestrationResponse();
   const params = tenantId ? { tenant_id: tenantId } : {};
   const { data } = await orchestrator.get<OrchestrationResponse>(
     `/v1/orchestrate/${correlationId}`,
@@ -73,6 +85,12 @@ export async function searchOrchestrationHistory(params: {
   limit?: number;
   offset?: number;
 }): Promise<OrchestrationHistoryItem[]> {
+  if (isDemoMode()) {
+    const rows = demoHistory();
+    if (!params.q) return rows;
+    const query = params.q.toLowerCase();
+    return rows.filter((row) => JSON.stringify(row).toLowerCase().includes(query));
+  }
   const { data } = await orchestrator.get<OrchestrationHistoryItem[]>(
     '/v1/orchestrate',
     { params },
@@ -87,6 +105,7 @@ export async function getOrchestratorHealth(): Promise<{
   eaap_framework_version?: string;
   eaap_trust_boundary_model?: string;
 }> {
+  if (isDemoMode()) return demoHealth();
   const { data } = await orchestrator.get('/health');
   return data;
 }
@@ -108,6 +127,7 @@ const healthClients: Record<ServiceHealthName, typeof orchestrator> = {
 };
 
 export async function getPlatformHealth(): Promise<Record<ServiceHealthName, ServiceHealth>> {
+  if (isDemoMode()) return demoPlatformHealth();
   const entries = await Promise.all(
     (Object.entries(healthClients) as [ServiceHealthName, typeof orchestrator][]).map(
       async ([name, client]) => {
@@ -126,6 +146,7 @@ export async function getPlatformHealth(): Promise<Record<ServiceHealthName, Ser
 }
 
 export async function getRuntimeSettings(): Promise<RuntimeSettingsResponse> {
+  if (isDemoMode()) return demoRuntimeSettings();
   const { data } = await orchestrator.get<RuntimeSettingsResponse>('/v1/settings/runtime');
   return data;
 }
@@ -134,6 +155,9 @@ export async function updateIntegrationSettings(
   integrationId: string,
   values: Record<string, string>,
 ): Promise<{ integration_id: string; saved_keys: string[]; message: string }> {
+  if (isDemoMode()) {
+    return { integration_id: integrationId, saved_keys: Object.keys(values), message: 'Demo configuration not persisted.' };
+  }
   const { data } = await orchestrator.put(`/v1/settings/integrations/${integrationId}`, { values });
   return data;
 }
@@ -142,6 +166,9 @@ export async function updateSectionSettings(
   sectionId: string,
   values: Record<string, string>,
 ): Promise<{ section_id: string; saved_keys: string[]; message: string }> {
+  if (isDemoMode()) {
+    return { section_id: sectionId, saved_keys: Object.keys(values), message: 'Demo configuration not persisted.' };
+  }
   const { data } = await orchestrator.put(`/v1/settings/sections/${sectionId}`, { values });
   return data;
 }
@@ -152,6 +179,7 @@ export async function getAuditChain(
   correlationId: string,
   tenantId?: string,
 ): Promise<AuditEvent[]> {
+  if (isDemoMode()) return demoAuditEvents().filter((event) => event.correlation_id === correlationId);
   const params = tenantId ? { tenant_id: tenantId } : {};
   const { data } = await audit.get<AuditEvent[]>(
     `/v1/audit/events/${correlationId}/chain`,
@@ -166,6 +194,7 @@ export async function queryAuditEvents(params: {
   limit?: number;
   offset?: number;
 }): Promise<AuditEvent[]> {
+  if (isDemoMode()) return demoAuditEvents();
   const { data } = await audit.get<AuditEvent[]>('/v1/audit/events', { params });
   return data;
 }
@@ -173,6 +202,7 @@ export async function queryAuditEvents(params: {
 export async function verifyChain(
   correlationId: string,
 ): Promise<{ integrity: string; violations: unknown[] }> {
+  if (isDemoMode()) return { integrity: 'intact', violations: [] };
   const { data } = await audit.post(`/v1/audit/events/${correlationId}/verify`);
   return data;
 }
@@ -183,6 +213,7 @@ export async function getPendingApprovals(
   tenantId?: string,
   tier?: string,
 ): Promise<ApprovalRequest[]> {
+  if (isDemoMode()) return demoApprovals();
   const params = {
     ...(tenantId ? { tenant_id: tenantId } : {}),
     ...(tier ? { tier } : {}),
@@ -197,6 +228,18 @@ export async function submitApprovalDecision(
   decidedBy: string,
   notes?: string,
 ): Promise<ApprovalRequest> {
+  if (isDemoMode()) {
+    const approval = demoApprovals().find((item) => item.approval_id === approvalId) ?? demoApprovals()[0];
+    return {
+      ...approval,
+      state: decision,
+      approved_by: decision === 'APPROVED'
+        ? Array.from(new Set([...approval.approved_by, decidedBy]))
+        : approval.approved_by,
+      rejected_by: decision === 'REJECTED' ? decidedBy : approval.rejected_by,
+      rejection_reason: decision === 'REJECTED' ? notes : approval.rejection_reason,
+    };
+  }
   const { data } = await approval.post<ApprovalRequest>(
     `/v1/approvals/${approvalId}/decide`,
     { approval_id: approvalId, decided_by: decidedBy, decision, notes },

@@ -7,8 +7,10 @@
 - `npm run build` from `ui`
 - `docker compose config --quiet`
 - `python scripts/validate_postgres_migrations.py`
+- `python scripts/validate_kubernetes_manifests.py`
 - `python scripts/smoke_control_plane.py --timeout 120 --request-timeout 120`
 - `python scripts/validate_production_runtime.py`
+- `python scripts/generate_release_evidence.py --version <version>`
 
 ## Production Gates
 
@@ -16,8 +18,12 @@
   database credentials, and Vault credentials.
 - Set `EAAP_ENV=production` and `EAAP_RBAC_MODE=enforcing`.
 - Configure enterprise identity through JWT or trusted proxy headers.
+- Replace `config/identity/oidc-jwks.example.json` with the enterprise-approved
+  OIDC/JWKS issuer, client, claims, and role mappings before production use.
 - Validate connector contracts and only enable live vendor adapters with
   approved service credentials.
+- Confirm evidence provenance policy and signing keys are enforced for
+  production evidence ingestion.
 - Confirm backup/restore runbooks and SLO alert response runbooks have been
   exercised in the target environment.
 - Confirm PostgreSQL migrations have been applied or the target database is
