@@ -1,6 +1,6 @@
 # EAAP Control Plane - Development Makefile
 
-.PHONY: help install install-full test test-gov test-gw test-approval test-orchestrator lint format clean up down logs smoke-control-plane validate-migrations migrate-postgres example
+.PHONY: help install install-full test test-gov test-gw test-approval test-orchestrator lint format clean up down logs smoke-control-plane validate-migrations validate-kubernetes validate-production release-evidence migrate-postgres example
 
 PYTHON ?= python
 PIP ?= $(PYTHON) -m pip
@@ -22,6 +22,9 @@ help:
 	@echo "  make logs        Tail logs from all EAAP services"
 	@echo "  make smoke-control-plane Run Docker control-plane spine smoke test"
 	@echo "  make validate-migrations Validate PostgreSQL migration files"
+	@echo "  make validate-kubernetes Validate Kubernetes manifest readiness"
+	@echo "  make validate-production Validate production readiness artifacts"
+	@echo "  make release-evidence VERSION=vX.Y.Z Generate release evidence checklist"
 	@echo "  make migrate-postgres Apply PostgreSQL migrations using DATABASE_URL"
 	@echo "  make example     Run the Nutanix cluster expansion workflow example"
 	@echo "  make clean       Remove build artifacts"
@@ -84,6 +87,15 @@ smoke-control-plane:
 
 validate-migrations:
 	$(PYTHON) scripts/validate_postgres_migrations.py
+
+validate-kubernetes:
+	$(PYTHON) scripts/validate_kubernetes_manifests.py
+
+validate-production:
+	$(PYTHON) scripts/validate_production_runtime.py
+
+release-evidence:
+	$(PYTHON) scripts/generate_release_evidence.py --version $(VERSION)
 
 migrate-postgres:
 	$(PYTHON) scripts/apply_postgres_migrations.py

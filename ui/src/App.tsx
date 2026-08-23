@@ -27,6 +27,7 @@ import { RequestPage } from './pages/RequestPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { ReadinessPage } from './pages/ReadinessPage';
 import { getOrchestratorHealth } from './api/client';
+import { isDemoMode } from './api/demoData';
 
 const IDENTITY_UPDATED_EVENT = 'eaap-identity-updated';
 
@@ -319,11 +320,17 @@ function Layout() {
   const [collapsed, setCollapsed] = useState(false);
   const isDesktop = useIsDesktop();
   const sidebarWidth = isDesktop ? (collapsed ? 72 : 256) : 0;
+  const demoMode = isDemoMode();
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
       <Sidebar collapsed={collapsed} onToggle={() => setCollapsed((value) => !value)} />
       <div className="min-h-screen transition-[margin] duration-200" style={{ marginLeft: sidebarWidth }}>
+        {demoMode && (
+          <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-sm font-semibold text-amber-950">
+            Static demo mode: workflows use deterministic sample data. Live APIs require a hosted EAAP backend.
+          </div>
+        )}
         <TopBar />
         <MobileNav />
         <main className="px-3 py-4 md:px-6 md:py-6">

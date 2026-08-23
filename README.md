@@ -91,6 +91,18 @@ The Docker smoke check validates service health, a read-only T0 orchestration,
 server-side execution token persistence, gateway execution by `token_id`, audit
 chain integrity, and fail-closed token issuance for approval-required requests.
 
+The public GitHub Pages demo can run without live backend services by building
+the UI in static demo mode:
+
+```bash
+npm --prefix ui run build:demo
+```
+
+Demo mode uses deterministic sample health, request, approval, audit, history,
+and settings data. To connect the same UI to hosted APIs, set
+`VITE_EAAP_DEMO_MODE=false` and configure the service URLs shown in
+`ui/.env.github-pages.example`.
+
 PostgreSQL schema evolution is tracked through SQL migrations in
 `deployments/docker/postgres/migrations/`. Validate migration ordering with:
 
@@ -235,9 +247,12 @@ a subject, tenant, and EAAP role or mapped group.
 ## Production Readiness Artifacts
 
 Phases 4 through 8 are tracked in `docs/PHASE_4_8_IMPLEMENTATION.md`. The
-production validation gate is:
+newer demo, hosted API, identity, connector, evidence, Kubernetes, and release
+evidence work is tracked in `docs/PHASE_6_12_IMPLEMENTATION.md`. The production
+validation gates are:
 
 ```bash
+python scripts/validate_kubernetes_manifests.py
 python scripts/validate_production_runtime.py
 ```
 
